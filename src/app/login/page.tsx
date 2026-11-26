@@ -8,13 +8,15 @@ import {
   GraduationCap,
 } from 'lucide-react';
 import { MockRole, useLms } from '../../context/LmsContext';
+import { Role } from '../../types/prisma';
 import { resolveLoginDashboardRoute } from '../../lib/lmsLogic';
+import { DEMO_PASSWORD } from '../../lib/auth';
 
 const ROLE_DEFAULT_EMAILS: Record<MockRole, string> = {
   STUDENT: 'kavin.rajan@kanavugal.academy',
   TEACHER: 'ananya.velu@kanavugal.academy',
   PARENT: 'rajan.sundaram@kanavugal.academy',
-  ADMIN: 'meenakshi.admin@kanavugal.academy',
+  ADMIN: 'ops@kanavugal.academy',
 };
 
 const ROLE_OPTIONS: {
@@ -28,10 +30,11 @@ const ROLE_OPTIONS: {
 ];
 
 export const LoginPage: React.FC = () => {
-  const { switchMockRole, navigate } = useLms();
+  const { signInWithEmail } = useLms();
   const [selectedRole, setSelectedRole] = useState<MockRole>('STUDENT');
   const [email, setEmail] = useState(ROLE_DEFAULT_EMAILS.STUDENT);
-  const [password, setPassword] = useState('••••••••••••');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
 
   const handleSelectRole = (role: MockRole) => {
     setSelectedRole(role);
@@ -40,9 +43,9 @@ export const LoginPage: React.FC = () => {
 
   const handleSignIn = (e: React.FormEvent) => {
     e.preventDefault();
-    const targetPath = resolveLoginDashboardRoute(selectedRole);
-    switchMockRole(selectedRole, false);
-    navigate(targetPath);
+    setError('');
+    const success = signInWithEmail(email, password, Role[selectedRole]);
+    if (!success) setError('Sign in failed. Use a listed demo email, the matching role, and the demo password shown below. Pending accounts need admin approval.');
   };
 
   return (
@@ -50,7 +53,7 @@ export const LoginPage: React.FC = () => {
       {/* Compact Top Bar */}
       <div className="w-full max-w-sm md:max-w-md mx-auto flex items-center justify-between mb-3">
         <a
-          href="https://kanavugal-frontend.vercel.app/"
+          href="/"
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#13161F] hover:bg-[#11131A] text-[#9CA3AF] hover:text-[#F3F4F6] border border-[#232734] text-xs font-medium transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5 text-brand-champagne" />
@@ -67,7 +70,7 @@ export const LoginPage: React.FC = () => {
       <div className="w-full max-w-sm md:max-w-md mx-auto p-6 md:p-8 bg-[#13161F] border border-[#232734] rounded-lg shadow-2xl">
         <div className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-champagne uppercase tracking-wider mb-2">
           <ShieldCheck className="w-4 h-4" />
-          <span>Supabase Auth · Enterprise LMS</span>
+          <span>DEMO SIGN-IN · LOCAL DATA ONLY</span>
         </div>
 
         <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[#F3F4F6] mb-1.5">
@@ -75,8 +78,7 @@ export const LoginPage: React.FC = () => {
         </h1>
 
         <p className="text-sm md:text-base text-[#9CA3AF] mb-6 leading-snug">
-          Select your role to access Classes 6–12, NEET UG, and JEE Main &
-          Advanced workspaces.
+          Sign in with one of the seeded academy accounts. This browser-only demo does not provide secure production authentication.
         </p>
 
         <form onSubmit={handleSignIn} className="space-y-4">
@@ -103,6 +105,17 @@ export const LoginPage: React.FC = () => {
                     type="button"
                     role="radio"
                     aria-checked={isActive}
+                    tabIndex={isActive ? 0 : -1}
+                    data-role={opt.role}
+                    onKeyDown={(event) => {
+                      if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(event.key)) {
+                        event.preventDefault();
+                        const delta = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1;
+                        const next = ROLE_OPTIONS[(ROLE_OPTIONS.findIndex((item) => item.role === selectedRole) + delta + ROLE_OPTIONS.length) % ROLE_OPTIONS.length];
+                        handleSelectRole(next.role);
+                        requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-role="${next.role}"]`)?.focus());
+                      }
+                    }}
                     onClick={() => handleSelectRole(opt.role)}
                     className={`py-2 px-2 rounded text-xs font-semibold transition-colors text-center cursor-pointer ${
                       isActive
@@ -146,7 +159,7 @@ export const LoginPage: React.FC = () => {
                 Password
               </label>
               <span className="font-mono text-[11px] text-[#3B82F6]">
-                JWT Session
+                Demo password
               </span>
             </div>
             <div className="relative">
@@ -156,12 +169,15 @@ export const LoginPage: React.FC = () => {
                 type="password"
                 required
                 value={password}
+                placeholder="Enter demo password"
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full pl-9 pr-3.5 py-2.5 rounded-md bg-[#0A0B0E] border border-[#232734] text-sm text-[#F3F4F6] focus:outline-none focus:border-brand-champagne"
               />
             </div>
           </div>
 
+          <p className="text-xs text-[#9CA3AF]" role="note">Demo password for all seeded accounts: <code className="text-brand-champagne">{DEMO_PASSWORD}</code></p>
+          {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
           <button
             type="submit"
             className="w-full py-2.5 rounded-md bg-brand-champagne hover:bg-[#F1C48F] text-[#0A0B0E] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"

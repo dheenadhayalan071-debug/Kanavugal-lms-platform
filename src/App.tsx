@@ -3,55 +3,70 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { LmsProvider, useLms } from './context/LmsContext';
 import { MockGlobalProvider } from './context/MockGlobalContext';
-import { RootRedirectPage } from './app/page';
-import { LoginPage } from './app/login/page';
-import { DashboardLayout } from './app/dashboard/layout';
-import { DashboardPage } from './app/dashboard/page';
+const RootRedirectPage = lazy(() => import('./app/page').then((module) => ({ default: module.RootRedirectPage })));
+const LoginPage = lazy(() => import('./app/login/page').then((module) => ({ default: module.LoginPage })));
+const DashboardLayout = lazy(() => import('./app/dashboard/layout').then((module) => ({ default: module.DashboardLayout })));
+const DashboardPage = lazy(() => import('./app/dashboard/page').then((module) => ({ default: module.DashboardPage })));
 
 // Student Isolated Route Pages
-import { StudentDashboardPage } from './app/dashboard/student/page';
-import { StudentCoursesPage } from './app/dashboard/student/courses/page';
-import { StudentExamsPage } from './app/dashboard/student/exams/page';
+const StudentDashboardPage = lazy(() => import('./app/dashboard/student/page').then((module) => ({ default: module.StudentDashboardPage })));
+const StudentCoursesPage = lazy(() => import('./app/dashboard/student/courses/page').then((module) => ({ default: module.StudentCoursesPage })));
+const StudentExamsPage = lazy(() => import('./app/dashboard/student/exams/page').then((module) => ({ default: module.StudentExamsPage })));
 
 // Teacher Isolated Route Pages
-import { TeacherDashboardPage } from './app/dashboard/teacher/page';
-import { TeacherBatchPerformancePage } from './app/dashboard/teacher/performance/page';
-import { TeacherEvaluationsPage } from './app/dashboard/teacher/evaluations/page';
-import { TeacherExamsPage } from './app/dashboard/teacher/exams/page';
-import { TeacherAttendancePage } from './app/dashboard/teacher/attendance/page';
-import { TeacherContentPage } from './app/dashboard/teacher/content/page';
+const TeacherDashboardPage = lazy(() => import('./app/dashboard/teacher/page').then((module) => ({ default: module.TeacherDashboardPage })));
+const TeacherBatchPerformancePage = lazy(() => import('./app/dashboard/teacher/performance/page').then((module) => ({ default: module.TeacherBatchPerformancePage })));
+const TeacherEvaluationsPage = lazy(() => import('./app/dashboard/teacher/evaluations/page').then((module) => ({ default: module.TeacherEvaluationsPage })));
+const TeacherExamsPage = lazy(() => import('./app/dashboard/teacher/exams/page').then((module) => ({ default: module.TeacherExamsPage })));
+const TeacherAttendancePage = lazy(() => import('./app/dashboard/teacher/attendance/page').then((module) => ({ default: module.TeacherAttendancePage })));
+const TeacherContentPage = lazy(() => import('./app/dashboard/teacher/content/page').then((module) => ({ default: module.TeacherContentPage })));
 
 // Admin Isolated Route Pages
-import { AdminDashboardPage } from './app/dashboard/admin/page';
-import { AdminUsersPage } from './app/dashboard/admin/users/page';
-import { AdminBatchesPage } from './app/dashboard/admin/batches/page';
-import { AdminFinancePage } from './app/dashboard/admin/finance/page';
+const AdminDashboardPage = lazy(() => import('./app/dashboard/admin/page').then((module) => ({ default: module.AdminDashboardPage })));
+const AdminUsersPage = lazy(() => import('./app/dashboard/admin/users/page').then((module) => ({ default: module.AdminUsersPage })));
+const AdminBatchesPage = lazy(() => import('./app/dashboard/admin/batches/page').then((module) => ({ default: module.AdminBatchesPage })));
+const AdminFinancePage = lazy(() => import('./app/dashboard/admin/finance/page').then((module) => ({ default: module.AdminFinancePage })));
 
 // Parent Isolated Route Pages
-import { ParentOverviewPage } from './app/dashboard/parent/overview/page';
-import { ParentAttendancePage } from './app/dashboard/parent/attendance/page';
-import { ParentFeesPage } from './app/dashboard/parent/fees/page';
+const ParentOverviewPage = lazy(() => import('./app/dashboard/parent/overview/page').then((module) => ({ default: module.ParentOverviewPage })));
+const ParentAttendancePage = lazy(() => import('./app/dashboard/parent/attendance/page').then((module) => ({ default: module.ParentAttendancePage })));
+const ParentFeesPage = lazy(() => import('./app/dashboard/parent/fees/page').then((module) => ({ default: module.ParentFeesPage })));
 
 // Classroom & CBT Exam Interfaces
-import { CourseOverviewPage } from './app/course/[slug]/page';
-import { ClassroomPage } from './app/learn/[courseId]/[moduleId]/page';
-import { CbtExamAttemptPage } from './app/exam/[examId]/attempt/page';
+const CourseOverviewPage = lazy(() => import('./app/course/[slug]/page').then((module) => ({ default: module.CourseOverviewPage })));
+const ClassroomPage = lazy(() => import('./app/learn/[courseId]/[moduleId]/page').then((module) => ({ default: module.ClassroomPage })));
+const CbtExamAttemptPage = lazy(() => import('./app/exam/[examId]/attempt/page').then((module) => ({ default: module.CbtExamAttemptPage })));
+import { NotFoundPage } from './components/NotFound';
+import { Role } from './types/prisma';
 
 const AppRouter: React.FC = () => {
-  const { currentPath } = useLms();
+  const { currentPath, isAuthenticated, currentUser, courses, modules, exams, questions } = useLms();
 
   const cleanPath = currentPath.split('?')[0].replace(/\/+$/, '') || '/';
 
-  // Root (/) automatically redirects to /login
+  // Root (/) directs signed-in users to their own workspace.
   if (cleanPath === '/') {
     return <RootRedirectPage />;
   }
 
   if (cleanPath === '/login') {
-    return <LoginPage />;
+    return isAuthenticated
+      ? <NotFoundPage title="Already signed in" message="Use the dashboard or sign out before changing accounts." />
+      : <LoginPage />;
+  }
+
+  const isProtected = cleanPath.startsWith('/dashboard') || cleanPath.startsWith('/exam/') || cleanPath.startsWith('/learn/') || cleanPath.startsWith('/course/');
+  if (isProtected && !isAuthenticated) return <LoginPage />;
+
+  const expectedRole = cleanPath.match(/^\/dashboard\/(student|teacher|parent|admin)(?:\/|$)/)?.[1];
+  if (expectedRole && currentUser.role !== expectedRole.toUpperCase()) {
+    return <NotFoundPage title="Access denied" message="This workspace is not available to your account." />;
+  }
+  if ((cleanPath.startsWith('/exam/') || cleanPath.startsWith('/learn/') || cleanPath.startsWith('/course/')) && currentUser.role !== Role.STUDENT) {
+    return <NotFoundPage title="Access denied" message="Only student accounts can access learning and exam pages." />;
   }
 
   // Nested Routing for Role Dashboards wrapped in unified role-adaptive DashboardLayout
@@ -107,30 +122,51 @@ const AppRouter: React.FC = () => {
       }
     }
 
+    const knownRoutes = new Set([
+      '/dashboard', '/dashboard/student', '/dashboard/student/overview', '/dashboard/student/courses', '/dashboard/student/exams',
+      '/dashboard/teacher', '/dashboard/teacher/overview', '/dashboard/teacher/performance', '/dashboard/teacher/evaluations', '/dashboard/teacher/exams', '/dashboard/teacher/attendance', '/dashboard/teacher/content',
+      '/dashboard/admin', '/dashboard/admin/overview', '/dashboard/admin/users', '/dashboard/admin/batches', '/dashboard/admin/finance',
+      '/dashboard/parent', '/dashboard/parent/overview', '/dashboard/parent/attendance', '/dashboard/parent/fees',
+    ]);
+    if (!knownRoutes.has(cleanPath)) return <NotFoundPage />;
+    if (cleanPath === '/dashboard') return <RootRedirectPage />;
     return <DashboardLayout>{pageContent}</DashboardLayout>;
   }
 
   // CBT Exam Interface: /exam/[examId]/attempt (or /exam/[examId])
   if (cleanPath.startsWith('/exam/')) {
-    const parts = cleanPath.replace('/exam/', '').split('/');
-    const examId = parts[0] || 'exm_jee_mock_01';
-    return <CbtExamAttemptPage examId={examId} />;
+    const parts = cleanPath.replace('/exam/', '').split('/').filter(Boolean);
+    if (parts.length > 2 || (parts.length === 2 && parts[1] !== 'attempt')) return <NotFoundPage />;
+    const examId = parts[0];
+    if (!examId) return <NotFoundPage />;
+    const supportedId = exams.some((exam) => exam.id === examId) ? examId : (examId === 'exm_neet_mock_02' && exams.some((exam) => exam.id === 'exm_neet_timed_02') ? 'exm_neet_timed_02' : null);
+    if (!supportedId) return <NotFoundPage title="Exam not found" />;
+    const exam = exams.find((item) => item.id === supportedId);
+    if (!exam || !exam.questionIds.some((questionId) => questions.some((question) => question.id === questionId && question.type === 'MCQ'))) return <NotFoundPage title="Exam is not ready" message="This exam has no multiple-choice questions available yet." />;
+    return <CbtExamAttemptPage examId={supportedId} />;
   }
 
   // Classroom Interface: /learn/[courseId]/[moduleId]
   if (cleanPath.startsWith('/learn/')) {
-    const segments = cleanPath.replace('/learn/', '').split('/');
-    const courseId = segments[0] || 'crs_phy_12_01';
-    const moduleId = segments[1] || 'mod_vod_01';
-    return <ClassroomPage courseId={courseId} moduleId={moduleId} />;
+    const segments = cleanPath.replace('/learn/', '').split('/').filter(Boolean);
+    if (segments.length !== 2) return <NotFoundPage />;
+    const validCourse = courses.find((course) => course.id === segments[0]);
+    const legacyModules: Record<string, string[]> = {
+      crs_phy_12_01: ['mod_vod_01', 'mod_pdf_01', 'mod_live_01', 'mod_phy_19', 'mod_phy_20', 'mod_phy_21'],
+      crs_chem_12_02: ['mod_chem_15', 'mod_pdf_02', 'mod_live_02'],
+    };
+    const validModule = modules.some((module) => module.id === segments[1] && module.courseId === segments[0]) || Boolean(legacyModules[segments[0]]?.includes(segments[1]));
+    if ((!validCourse && !legacyModules[segments[0]]) || !validModule) return <NotFoundPage title="Learning module not found" />;
+    return <ClassroomPage courseId={segments[0]} moduleId={segments[1]} />;
   }
 
   if (cleanPath.startsWith('/course/')) {
     const slug = cleanPath.replace('/course/', '');
+    if (!slug || slug.includes('/') || !courses.some((course) => course.slug === slug)) return <NotFoundPage title="Course not found" />;
     return <CourseOverviewPage slug={slug} />;
   }
 
-  return <LoginPage />;
+  return <NotFoundPage />;
 };
 
 export default function App() {
@@ -139,7 +175,7 @@ export default function App() {
       <MockGlobalProvider>
         <div className="min-h-screen bg-[#0A0B0E] text-[#F3F4F6] flex flex-col font-sans antialiased overflow-x-hidden">
           <div className="flex-1">
-            <AppRouter />
+            <Suspense fallback={<div className="min-h-screen bg-[#0A0B0E] text-[#9CA3AF] flex items-center justify-center font-mono text-xs">Loading Kanavugal Academy…</div>}><AppRouter /></Suspense>
           </div>
         </div>
       </MockGlobalProvider>

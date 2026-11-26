@@ -9,7 +9,6 @@ import {
   FileText,
   Radio,
   Download,
-  ExternalLink,
   Clock,
   ChevronLeft,
   ChevronRight,
@@ -45,9 +44,6 @@ export interface ClassroomModuleItem {
   // Live Zoom specific
   scheduledStartAt?: string;
   scheduledEndAt?: string;
-  liveZoomJoinUrl?: string;
-  liveZoomMeetingId?: string;
-  liveZoomPasscode?: string;
 }
 
 export interface ClassroomCourseData {
@@ -123,9 +119,6 @@ export const CLASSROOM_COURSES: Record<string, ClassroomCourseData> = {
           'Interactive live Zoom classroom covering Lorentz force trajectory in crossed E and B fields, Cyclotron resonance frequency, and Biot-Savart Law applications.',
         scheduledStartAt: 'Today · 06:00 PM IST',
         scheduledEndAt: '07:30 PM IST',
-        liveZoomJoinUrl: 'https://zoom.us/j/98421104921',
-        liveZoomMeetingId: '984 2110 4921',
-        liveZoomPasscode: 'KA2026',
       },
       {
         id: 'mod_phy_19',
@@ -248,9 +241,6 @@ export const CLASSROOM_COURSES: Record<string, ClassroomCourseData> = {
           'Live problem-solving session on Kohlrausch Law of independent migration of ions, degree of dissociation α = Λ_m / Λ°_m, and conductometric titration graphs.',
         scheduledStartAt: 'Tomorrow · 05:30 PM IST',
         scheduledEndAt: '06:45 PM IST',
-        liveZoomJoinUrl: 'https://zoom.us/j/94102938471',
-        liveZoomMeetingId: '941 0293 8471',
-        liveZoomPasscode: 'CHEM12',
       },
     ],
   },
@@ -262,16 +252,30 @@ interface ClassroomPageProps {
 }
 
 export const ClassroomPage: React.FC<ClassroomPageProps> = ({ courseId, moduleId }) => {
-  const { navigate } = useLms();
+  const { navigate, courses, modules, progress, currentUser, toggleModuleComplete } = useLms();
 
-  const course =
-    CLASSROOM_COURSES[courseId] || CLASSROOM_COURSES.crs_phy_12_01;
+  const course = useMemo<ClassroomCourseData>(() => {
+    const legacy = CLASSROOM_COURSES[courseId];
+    if (legacy) return legacy;
+    const source = courses.find((item) => item.id === courseId);
+    if (!source) return CLASSROOM_COURSES.crs_phy_12_01;
+    const courseModules = modules.filter((item) => item.courseId === courseId).sort((a, b) => a.position - b.position);
+    const allowedSubjects = ['Physics', 'Chemistry', 'Mathematics', 'Biology'];
+    return {
+      id: source.id, title: source.title, subject: (allowedSubjects.includes(source.subject) ? source.subject : 'Physics') as ClassroomCourseData['subject'],
+      classLevel: source.programme, trackLabel: source.track, batchCode: currentUser.cohort || 'Academy', instructorName: source.instructor.name,
+      modules: courseModules.map((item) => ({
+        id: item.id, courseId: item.courseId, position: item.position, title: item.title, chapterName: item.title,
+        contentType: item.title.toLowerCase().includes('live') ? 'LIVE_CLASS_ZOOM' as const : item.title.toLowerCase().includes('pdf') ? 'PDF_MATERIAL' as const : 'VOD_LECTURE' as const,
+        durationMinutes: item.durationMinutes, instructorName: source.instructor.name, description: item.content, videoStreamId: item.videoUrl,
+        pdfFileName: item.pdfTitle, pdfSizeLabel: item.pdfSizeLabel, keyTakeaways: item.keyTakeaways,
+      })),
+    };
+  }, [courseId, courses, modules, currentUser.cohort]);
 
-  const [completedIds, setCompletedIds] = useState<Record<string, boolean>>({
-    mod_vod_01: true,
-    mod_pdf_01: true,
-    mod_chem_15: true,
-  });
+  const [completedIds, setCompletedIds] = useState<Record<string, boolean>>(() => Object.fromEntries(
+    progress.filter((record) => record.userId === currentUser.id && record.isCompleted).map((record) => [record.moduleId, true])
+  ));
 
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<string>('1.0x');
@@ -313,6 +317,7 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({ courseId, moduleId
       ...prev,
       [activeModule.id]: nextState,
     }));
+    toggleModuleComplete(activeModule.id, nextState);
     triggerToast(
       nextState
         ? `Marked "${activeModule.title}" as Complete. Next module unlocked.`
@@ -644,13 +649,13 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({ courseId, moduleId
                       type="button"
                       onClick={() =>
                         triggerToast(
-                          `Downloading ${activeModule.pdfFileName} from Supabase Storage...`
+                          `Demo PDF attachment: ${activeModule.pdfFileName}. No file storage is configured.`
                         )
                       }
                       className="px-3 py-1.5 rounded-md bg-brand-champagne hover:bg-[#F1C48F] text-[#0A0B0E] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>Download PDF</span>
+                      <span>View Demo Attachment</span>
                     </button>
                   </div>
                 </div>
@@ -696,7 +701,7 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({ courseId, moduleId
 
                     <div className="pt-4 border-t border-[#232734] flex items-center justify-between text-[11px] text-[#9CA3AF] font-mono">
                       <span>Author: {activeModule.instructorName}</span>
-                      <span className="text-[#3B82F6]">Supabase Storage Verified</span>
+                      <span className="text-[#3B82F6]">Demo Attachment</span>
                     </div>
                   </div>
                 </div>
@@ -727,16 +732,12 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({ courseId, moduleId
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="bg-[#0A0B0E] border border-[#232734] rounded-md p-4">
-                    <p className="text-[11px] text-[#9CA3AF]">Zoom Meeting ID</p>
-                    <p className="font-mono text-sm font-semibold text-[#3B82F6] mt-1">
-                      {activeModule.liveZoomMeetingId}
-                    </p>
+                    <p className="text-[11px] text-[#9CA3AF]">Meeting Provider</p>
+                    <p className="font-mono text-sm font-semibold text-[#3B82F6] mt-1">Not connected</p>
                   </div>
                   <div className="bg-[#0A0B0E] border border-[#232734] rounded-md p-4">
-                    <p className="text-[11px] text-[#9CA3AF]">Session Passcode</p>
-                    <p className="font-mono text-sm font-semibold text-[#F3F4F6] mt-1">
-                      {activeModule.liveZoomPasscode}
-                    </p>
+                    <p className="text-[11px] text-[#9CA3AF]">Join Details</p>
+                    <p className="font-mono text-sm font-semibold text-[#F3F4F6] mt-1">Not configured</p>
                   </div>
                   <div className="bg-[#0A0B0E] border border-[#232734] rounded-md p-4">
                     <p className="text-[11px] text-[#9CA3AF]">Host Faculty</p>
@@ -752,22 +753,19 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({ courseId, moduleId
                       Ready to join the interactive classroom?
                     </p>
                     <p className="text-xs text-[#9CA3AF]">
-                      Attendance is automatically logged in AttendanceRecord when you join with your academy roll number.
+                      Live meeting and attendance integrations are not configured in this browser demo.
                     </p>
                   </div>
 
                   <button
                     type="button"
-                    onClick={() =>
-                      triggerToast(
-                        `Launching Zoom Classroom (${activeModule.liveZoomMeetingId}) for ${activeModule.title}...`
-                      )
-                    }
-                    className="shrink-0 px-6 py-3.5 rounded-md bg-brand-champagne hover:bg-[#F1C48F] text-[#0A0B0E] text-sm font-semibold inline-flex items-center justify-center gap-2.5 transition-colors shadow-lg"
+                    disabled
+                    aria-disabled="true"
+                    title="Configure a trusted meeting provider before enabling live classes."
+                    className="shrink-0 px-6 py-3.5 rounded-md bg-[#232734] text-[#9CA3AF] text-sm font-semibold inline-flex items-center justify-center gap-2.5 cursor-not-allowed"
                   >
                     <Radio className="w-4 h-4" />
-                    <span>Join Zoom Class</span>
-                    <ExternalLink className="w-4 h-4" />
+                    <span>Live Class Not Configured</span>
                   </button>
                 </div>
               </div>

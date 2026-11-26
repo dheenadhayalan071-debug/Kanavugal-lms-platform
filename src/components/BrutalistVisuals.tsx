@@ -88,7 +88,7 @@ export const HeroBuilderSchematic: React.FC = () => {
               fontFamily="JetBrains Mono, monospace"
               fontSize="10"
             >
-              Supabase Storage RLS
+              Storage access policies (not configured)
             </text>
           </g>
 

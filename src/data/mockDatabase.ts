@@ -301,7 +301,7 @@ export const SEED_MODULES: Module[] = [
     pdfSizeLabel: '3.4 MB · 28 Pages',
     content: `In this recorded lecture (hosted via YouTube Unlisted stream for zero-buffering delivery across SBO and Anaiyur branches), we derive the moment of inertia tensors for continuous rigid bodies: uniform rods, thin rings, circular discs, hollow spheres, and solid spheres.
 
-Students must download the accompanying Supabase Storage PDF worksheet and complete the 15 cavity-subtraction problems before unlocking Module 02.`,
+Demo worksheet attachment is a placeholder; connect protected file storage before publishing real course materials.`,
     courseId: 'crs_fullstack_01',
     durationMinutes: 48,
     codeSnippet: `// Fundamental Theorems of Moment of Inertia:

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useLms } from '../../../../context/LmsContext';
 import { resolveCbtTimerExpiry } from '../../../../lib/lmsLogic';
+import { CBT_DRAFT_KEY, formatDateTime } from '../../../../lib/storage';
 
 export type NtaQuestionStatus =
   | 'NOT_VISITED'
@@ -22,8 +23,9 @@ export type NtaQuestionStatus =
 export interface NtaExamQuestion {
   id: string;
   number: number;
-  subject: 'Physics' | 'Chemistry' | 'Mathematics';
+  subject: 'Physics' | 'Chemistry' | 'Mathematics' | 'Biology';
   chapter: string;
+  type: 'MCQ' | 'DESCRIPTIVE';
   positiveMarks: number;
   negativeMarks: number;
   prompt: string;
@@ -34,205 +36,6 @@ export interface NtaExamQuestion {
   }[];
 }
 
-const NTA_CBT_QUESTIONS: NtaExamQuestion[] = [
-  {
-    id: 'nta_q_01',
-    number: 1,
-    subject: 'Physics',
-    chapter: 'Rotational Mechanics',
-    positiveMarks: 4,
-    negativeMarks: 1,
-    prompt:
-      'A uniform solid cylinder of mass M and radius R rolls without slipping down an inclined plane of inclination θ. What is the magnitude of the static frictional force acting on the cylinder?',
-    options: [
-      { label: 'A', text: '(1 / 3) M g sin θ', isCorrect: true },
-      { label: 'B', text: '(2 / 3) M g sin θ', isCorrect: false },
-      { label: 'C', text: '(2 / 5) M g sin θ', isCorrect: false },
-      { label: 'D', text: '(1 / 2) M g sin θ', isCorrect: false },
-    ],
-  },
-  {
-    id: 'nta_q_02',
-    number: 2,
-    subject: 'Physics',
-    chapter: 'Electrostatics & Capacitors',
-    positiveMarks: 4,
-    negativeMarks: 1,
-    prompt:
-      'Two identical air-filled parallel plate capacitors each of capacitance C are connected in series across a battery of constant EMF V. One of the capacitors is now completely filled with a dielectric slab of dielectric constant K = 3. The ratio of final electrostatic energy stored in the network to initial energy is:',
-    options: [
-      { label: 'A', text: '3 : 2', isCorrect: true },
-      { label: 'B', text: '2 : 3', isCorrect: false },
-      { label: 'C', text: '3 : 4', isCorrect: false },
-      { label: 'D', text: '4 : 3', isCorrect: false },
-    ],
-  },
-  {
-    id: 'nta_q_03',
-    number: 3,
-    subject: 'Physics',
-    chapter: 'Moving Charges & Magnetism',
-    positiveMarks: 4,
-    negativeMarks: 1,
-    prompt:
-      'A proton and an alpha particle with equal kinetic energies enter a uniform transverse magnetic field B perpendicularly. The ratio of the radii of their circular paths (r_p : r_α) is:',
-    options: [
-      { label: 'A', text: '1 : 1', isCorrect: true },
-      { label: 'B', text: '1 : 2', isCorrect: false },
-      { label: 'C', text: '2 : 1', isCorrect: false },
-      { label: 'D', text: '1 : √2', isCorrect: false },
-    ],
-  },
-  {
-    id: 'nta_q_04',
-    number: 4,
-    subject: 'Physics',
-    chapter: 'Electromagnetic Induction',
-    positiveMarks: 4,
-    negativeMarks: 1,
-    prompt:
-      'A conducting circular loop of radius r = 10 cm is placed perpendicular to a uniform magnetic field B(t) = (0.5 t² + 2.0 t) Tesla. If the resistance of the loop is 2 π Ω, the induced current in the loop at t = 2 seconds is:',
-    options: [
-      { label: 'A', text: '20 mA', isCorrect: true },
-      { label: 'B', text: '40 mA', isCorrect: false },
-      { label: 'C', text: '10 mA', isCorrect: false },
-      { label: 'D', text: '50 mA', isCorrect: false },
-    ],
-  },
-  {
-    id: 'nta_q_05',
-    number: 5,
-    subject: 'Chemistry',
-    chapter: 'Electrochemistry',
-    positiveMarks: 4,
-    negativeMarks: 1,
-    prompt:
-      'For the Daniell cell Zn(s) | Zn²⁺(0.01 M) || Cu²⁺(1.0 M) | Cu(s) at 298 K, given E°cell = 1.10 V, what is the EMF (E_cell) of the cell? (Use 2.303 RT / F = 0.059 V)',
-    options: [
-      { label: 'A', text: '1.159 V', isCorrect: true },
-      { label: 'B', text: '1.041 V', isCorrect: false },
-      { label: 'C', text: '1.129 V', isCorrect: false },
-      { label: 'D', text: '1.218 V', isCorrect: false },
-    ],
-  },
-  {
-    id: 'nta_q_06',
-    number: 6,
-    subject: 'Chemistry',
-    chapter: 'Chemical Kinetics',
-    positiveMarks: 4,
-    negativeMarks: 1,
-    prompt:
-      'A first-order decomposition reaction is 50% complete in 30 minutes at 300 K. How much time is required for 87.5% completion of the same reaction at 300 K?',
-    options: [
-      { label: 'A', text: '90 minutes', isCorrect: true },
-      { label: 'B', text: '60 minutes', isCorrect: false },
-      { label: 'C', text: '120 minutes', isCorrect: false },
-      { label: 'D', text: '75 minutes', isCorrect: false },
-    ],
-  },
-  {
-    id: 'nta_q_07',
-    number: 7,
-    subject: 'Chemistry',
-    chapter: 'Coordination Compounds',
-    positiveMarks: 4,
-    negativeMarks: 1,
-    prompt:
-      'Which of the following octahedral complexes is diamagnetic and exhibits d²sp³ inner-orbital hybridization? (Atomic numbers: Co = 27, Fe = 26, Ni = 28)',
-    options: [
-      { label: 'A', text: '[Co(NH₃)₆]³⁺', isCorrect: true },
-      { label: 'B', text: '[CoF₆]³⁻', isCorrect: false },
-      { label: 'C', text: '[Fe(H₂O)₆]²⁺', isCorrect: false },
-      { label: 'D', text: '[Ni(NH₃)₆]²⁺', isCorrect: false },
-    ],
-  },
-  {
-    id: 'nta_q_08',
-    number: 8,
-    subject: 'Chemistry',
-    chapter: 'Aldehydes, Ketones & Carboxylic Acids',
-    positiveMarks: 4,
-    negativeMarks: 1,
-    prompt:
-      'Which of the following carbonyl compounds undergoes Cannizzaro reaction upon warming with concentrated 50% NaOH solution?',
-    options: [
-      {
-        label: 'A',
-        text: '2,2-Dimethylpropanal (Trimethylacetaldehyde)',
-        isCorrect: true,
-      },
-      { label: 'B', text: 'Acetaldehyde (Ethanal)', isCorrect: false },
-      { label: 'C', text: '2-Methylpropanal', isCorrect: false },
-      { label: 'D', text: 'Acetone (Propanone)', isCorrect: false },
-    ],
-  },
-  {
-    id: 'nta_q_09',
-    number: 9,
-    subject: 'Mathematics',
-    chapter: 'Definite Integration',
-    positiveMarks: 4,
-    negativeMarks: 1,
-    prompt:
-      'Evaluate the definite integral I = ∫ (from 0 to π/2) [ √(sin x) / ( √(sin x) + √(cos x) ) ] dx :',
-    options: [
-      { label: 'A', text: 'π / 4', isCorrect: true },
-      { label: 'B', text: 'π / 2', isCorrect: false },
-      { label: 'C', text: 'π / 8', isCorrect: false },
-      { label: 'D', text: '1', isCorrect: false },
-    ],
-  },
-  {
-    id: 'nta_q_10',
-    number: 10,
-    subject: 'Mathematics',
-    chapter: 'Differential Equations',
-    positiveMarks: 4,
-    negativeMarks: 1,
-    prompt:
-      'The integrating factor (I.F.) of the first-order linear differential equation (x log x) (dy/dx) + y = 2 log x (for x > 1) is:',
-    options: [
-      { label: 'A', text: 'log x', isCorrect: true },
-      { label: 'B', text: 'x log x', isCorrect: false },
-      { label: 'C', text: 'e^x', isCorrect: false },
-      { label: 'D', text: '1 / x', isCorrect: false },
-    ],
-  },
-  {
-    id: 'nta_q_11',
-    number: 11,
-    subject: 'Mathematics',
-    chapter: 'Vectors & 3D Geometry',
-    positiveMarks: 4,
-    negativeMarks: 1,
-    prompt:
-      'If a, b, c are mutually perpendicular unit vectors in R³, then the magnitude of |2a + 3b + 6c| is equal to:',
-    options: [
-      { label: 'A', text: '7', isCorrect: true },
-      { label: 'B', text: '11', isCorrect: false },
-      { label: 'C', text: '√11', isCorrect: false },
-      { label: 'D', text: '49', isCorrect: false },
-    ],
-  },
-  {
-    id: 'nta_q_12',
-    number: 12,
-    subject: 'Mathematics',
-    chapter: 'Matrices & Determinants',
-    positiveMarks: 4,
-    negativeMarks: 1,
-    prompt:
-      'If A is a 3 × 3 non-singular matrix such that |A| = 5, then the determinant of adj(adj A) is equal to:',
-    options: [
-      { label: 'A', text: '625', isCorrect: true },
-      { label: 'B', text: '125', isCorrect: false },
-      { label: 'C', text: '25', isCorrect: false },
-      { label: 'D', text: '3125', isCorrect: false },
-    ],
-  },
-];
-
 interface CbtExamAttemptPageProps {
   examId?: string;
 }
@@ -240,53 +43,98 @@ interface CbtExamAttemptPageProps {
 export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
   examId = 'exm_jee_mock_01',
 }) => {
-  const { navigate } = useLms();
+  const { navigate, currentUser, submitStudentExam, submissions, exams, questions } = useLms();
 
-  const examCode =
-    examId === 'exm_neet_mock_02' ? 'NTA-NEET-PART-07' : 'NTA-JEE-MOCK-04';
+  const selectedExam = exams.find((item) => item.id === examId);
+  const examCode = selectedExam?.title || (examId === 'exm_neet_timed_02' || examId === 'exm_neet_mock_02' ? 'NTA-NEET-PART-07' : 'NTA-JEE-MOCK-04');
+  const draftKey = `${CBT_DRAFT_KEY}:${currentUser.id}:${examId}`;
+  const initialDraft = useMemo(() => {
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (!raw) return null;
+      const draft = JSON.parse(raw);
+      if (!draft.expiresAt || draft.expiresAt <= Date.now()) { localStorage.removeItem(draftKey); return null; }
+      return draft;
+    } catch { return null; }
+  }, [draftKey]);
+  const existingSubmission = submissions.find((s) => s.examId === examId && s.studentId === currentUser.id);
+  const attemptQuestions = useMemo<NtaExamQuestion[]>(() => {
+    const exam = exams.find((item) => item.id === examId);
+    const linked = exam ? questions.filter((question) => exam.questionIds.includes(question.id)) : [];
+    if (!linked.length) return [];
+    return linked.map((question, index) => ({
+      id: question.id, number: index + 1, subject: question.subject, chapter: question.chapter, type: question.type,
+      positiveMarks: question.positiveMarks, negativeMarks: question.negativeMarks, prompt: question.prompt,
+      options: question.type === 'MCQ' ? question.options.slice(0, 4).map((text, optionIndex) => ({
+        label: ['A', 'B', 'C', 'D'][optionIndex] as 'A' | 'B' | 'C' | 'D', text, isCorrect: question.correctOptionIndex === optionIndex,
+      })) : [],
+    }));
+  }, [questions, exams, examId]);
+  const EXAM_DURATION_SECONDS = Math.max(1, selectedExam?.durationMinutes ?? 180) * 60;
 
-  const [questionStatuses, setQuestionStatuses] = useState<
-    Record<string, NtaQuestionStatus>
-  >({
-    nta_q_01: 'ANSWERED',
-    nta_q_02: 'ANSWERED',
-    nta_q_03: 'NOT_ANSWERED',
-    nta_q_04: 'MARKED_FOR_REVIEW',
-    nta_q_05: 'ANSWERED',
-    nta_q_06: 'NOT_VISITED',
-    nta_q_07: 'NOT_VISITED',
-    nta_q_08: 'NOT_VISITED',
-    nta_q_09: 'NOT_VISITED',
-    nta_q_10: 'NOT_VISITED',
-    nta_q_11: 'NOT_VISITED',
-    nta_q_12: 'NOT_VISITED',
-  });
-
-  const [savedOptions, setSavedOptions] = useState<
-    Record<string, 'A' | 'B' | 'C' | 'D'>
-  >({
-    nta_q_01: 'A',
-    nta_q_02: 'A',
-    nta_q_04: 'A',
-    nta_q_05: 'A',
-  });
-
-  const [currentIndex, setCurrentIndex] = useState<number>(0);
-  const [draftOption, setDraftOption] = useState<'A' | 'B' | 'C' | 'D' | null>('A');
-  const [remainingSeconds, setRemainingSeconds] = useState<number>(179 * 60 + 42);
-  const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
+  const [questionStatuses, setQuestionStatuses] = useState<Record<string, NtaQuestionStatus>>(
+    () => initialDraft?.questionStatuses ?? Object.fromEntries(attemptQuestions.map((q) => [q.id, existingSubmission?.answers[q.id] !== undefined ? 'ANSWERED' : 'NOT_VISITED'])) as Record<string, NtaQuestionStatus>
+  );
+  const [savedOptions, setSavedOptions] = useState<Record<string, 'A' | 'B' | 'C' | 'D'>>(
+    () => initialDraft?.savedOptions ?? Object.fromEntries(Object.entries(existingSubmission?.answers ?? {}).filter(([id, value]) => attemptQuestions.some((q) => q.id === id && q.type === 'MCQ') && Number.isInteger(Number(value))).map(([id, value]) => [id, ['A', 'B', 'C', 'D'][Number(value)]])) as Record<string, 'A' | 'B' | 'C' | 'D'>
+  );
+  const [savedTextAnswers, setSavedTextAnswers] = useState<Record<string, string>>(() => initialDraft?.savedTextAnswers ?? Object.fromEntries(Object.entries(existingSubmission?.answers ?? {}).filter(([id, value]) => attemptQuestions.some((q) => q.id === id && q.type === 'DESCRIPTIVE') && typeof value === 'string')));
+  const [draftText, setDraftText] = useState<string>(() => initialDraft?.draftText ?? '');
+  const [currentIndex, setCurrentIndex] = useState<number>(() => Math.min(initialDraft?.currentIndex ?? 0, attemptQuestions.length - 1));
+  const [draftOption, setDraftOption] = useState<'A' | 'B' | 'C' | 'D' | null>(() => initialDraft?.draftOption ?? null);
+  const [deadline, setDeadline] = useState<number>(() => initialDraft?.expiresAt ?? Date.now() + EXAM_DURATION_SECONDS * 1000);
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(() => Math.max(0, Math.ceil(((initialDraft?.expiresAt ?? Date.now() + EXAM_DURATION_SECONDS * 1000) - Date.now()) / 1000)));
+  const [isSubmitted, setIsSubmitted] = useState<boolean>(Boolean(existingSubmission));
   const [isAutoSubmitted, setIsAutoSubmitted] = useState<boolean>(false);
   const [autoSubmitNotice, setAutoSubmitNotice] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const currentQuestion = NTA_CBT_QUESTIONS[currentIndex];
+  const currentQuestion = attemptQuestions[currentIndex];
+
+  const commitAttempt = (autoSubmitted = false) => {
+    if (isSubmitted) return;
+    const activeId = attemptQuestions[currentIndex]?.id;
+    const finalOptions = { ...savedOptions, ...(currentQuestion?.type === 'MCQ' && draftOption && activeId ? { [activeId]: draftOption } : {}) };
+    const finalTexts = { ...savedTextAnswers, ...(currentQuestion?.type === 'DESCRIPTIVE' && draftText.trim() && activeId ? { [activeId]: draftText.trim() } : {}) };
+    const answers: Record<string, number | string> = {};
+    for (const [qid, label] of Object.entries(finalOptions)) answers[qid] = ['A', 'B', 'C', 'D'].indexOf(label);
+    Object.assign(answers, finalTexts);
+    const marked = attemptQuestions.filter((q) => questionStatuses[q.id] === 'MARKED_FOR_REVIEW').map((q) => q.id);
+    const elapsed = Math.max(0, EXAM_DURATION_SECONDS - remainingSeconds);
+    const perQuestion = Math.floor(elapsed / Math.max(1, Object.keys(answers).length));
+    const times = Object.fromEntries(attemptQuestions.map((q) => [q.id, answers[q.id] !== undefined ? perQuestion : 0]));
+    try {
+      submitStudentExam(examId, answers, marked, times);
+      setSavedOptions(finalOptions);
+      setSavedTextAnswers(finalTexts);
+      setQuestionStatuses((prev) => ({ ...prev, ...(activeId && draftOption ? { [activeId]: 'ANSWERED' as const } : {}) }));
+      setIsAutoSubmitted(autoSubmitted);
+      setIsSubmitted(true);
+      setAutoSubmitNotice(autoSubmitted ? `Exam automatically submitted at ${formatDateTime()}.` : null);
+      setSubmitError(null);
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'Unable to submit the exam.');
+    }
+  };
+
 
   useEffect(() => {
     if (isSubmitted) return;
     const timer = setInterval(() => {
-      setRemainingSeconds((prev) => (prev > 0 ? prev - 1 : 0));
+      setRemainingSeconds(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
     }, 1000);
     return () => clearInterval(timer);
-  }, [isSubmitted]);
+  }, [isSubmitted, deadline]);
+
+  useEffect(() => {
+    if (isSubmitted) {
+      try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
+      return;
+    }
+    try {
+      localStorage.setItem(draftKey, JSON.stringify({ questionStatuses, savedOptions, savedTextAnswers, currentIndex, draftOption, draftText, expiresAt: deadline }));
+    } catch { /* Private mode or quota exhaustion: timer and answers remain in memory. */ }
+  }, [draftKey, questionStatuses, savedOptions, savedTextAnswers, currentIndex, draftOption, draftText, deadline, isSubmitted]);
 
   useEffect(() => {
     const expiryCheck = resolveCbtTimerExpiry(
@@ -295,17 +143,8 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
       examCode
     );
 
-    if (expiryCheck.shouldAutoSubmit) {
-      if (draftOption) {
-        const activeId = NTA_CBT_QUESTIONS[currentIndex].id;
-        setSavedOptions((prev) => ({ ...prev, [activeId]: draftOption }));
-        setQuestionStatuses((prev) => ({ ...prev, [activeId]: 'ANSWERED' }));
-      }
-      setIsSubmitted(true);
-      setIsAutoSubmitted(true);
-      setAutoSubmitNotice(expiryCheck.notificationMessage);
-    }
-  }, [remainingSeconds, isSubmitted, examCode, draftOption, currentIndex]);
+    if (expiryCheck.shouldAutoSubmit) commitAttempt(true);
+  }, [remainingSeconds, isSubmitted]);
 
   const formatCountdown = (totalSeconds: number) => {
     const hrs = Math.floor(totalSeconds / 3600);
@@ -317,9 +156,10 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
   };
 
   const jumpToQuestion = (targetIdx: number) => {
-    const targetQ = NTA_CBT_QUESTIONS[targetIdx];
+    const targetQ = attemptQuestions[targetIdx];
     setCurrentIndex(targetIdx);
     setDraftOption(savedOptions[targetQ.id] || null);
+    setDraftText(savedTextAnswers[targetQ.id] || '');
     setQuestionStatuses((prev) => {
       if (prev[targetQ.id] === 'NOT_VISITED') {
         return { ...prev, [targetQ.id]: 'NOT_ANSWERED' };
@@ -330,19 +170,24 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
 
   const handleSaveAndNext = () => {
     const qId = currentQuestion.id;
-    if (draftOption) {
+    if (currentQuestion.type === 'MCQ' && draftOption) {
       setSavedOptions((prev) => ({ ...prev, [qId]: draftOption }));
+      setQuestionStatuses((prev) => ({ ...prev, [qId]: 'ANSWERED' }));
+    } else if (currentQuestion.type === 'DESCRIPTIVE' && draftText.trim()) {
+      setSavedTextAnswers((prev) => ({ ...prev, [qId]: draftText.trim() }));
       setQuestionStatuses((prev) => ({ ...prev, [qId]: 'ANSWERED' }));
     } else {
       setQuestionStatuses((prev) => ({ ...prev, [qId]: 'NOT_ANSWERED' }));
     }
-    const nextIdx = (currentIndex + 1) % NTA_CBT_QUESTIONS.length;
+    const nextIdx = (currentIndex + 1) % attemptQuestions.length;
     jumpToQuestion(nextIdx);
   };
 
   const handleClearResponse = () => {
     const qId = currentQuestion.id;
     setDraftOption(null);
+    setDraftText('');
+    setSavedTextAnswers((prev) => { const next = { ...prev }; delete next[qId]; return next; });
     setSavedOptions((prev) => {
       const next = { ...prev };
       delete next[qId];
@@ -353,18 +198,18 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
 
   const handleMarkForReviewAndNext = () => {
     const qId = currentQuestion.id;
-    if (draftOption) {
+    if (currentQuestion.type === 'MCQ' && draftOption) {
       setSavedOptions((prev) => ({ ...prev, [qId]: draftOption }));
+    } else if (currentQuestion.type === 'DESCRIPTIVE' && draftText.trim()) {
+      setSavedTextAnswers((prev) => ({ ...prev, [qId]: draftText.trim() }));
     }
     setQuestionStatuses((prev) => ({ ...prev, [qId]: 'MARKED_FOR_REVIEW' }));
-    const nextIdx = (currentIndex + 1) % NTA_CBT_QUESTIONS.length;
+    const nextIdx = (currentIndex + 1) % attemptQuestions.length;
     jumpToQuestion(nextIdx);
   };
 
   const handleManualSubmit = () => {
-    setIsAutoSubmitted(false);
-    setAutoSubmitNotice(null);
-    setIsSubmitted(true);
+    if (window.confirm('Submit this exam now? You will not be able to change your answers afterwards.')) commitAttempt(false);
   };
 
   const paletteSummary = useMemo(() => {
@@ -374,7 +219,7 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
       MARKED_FOR_REVIEW: 0,
       NOT_VISITED: 0,
     };
-    NTA_CBT_QUESTIONS.forEach((q) => {
+    attemptQuestions.forEach((q) => {
       const st = questionStatuses[q.id] || 'NOT_VISITED';
       counts[st] += 1;
     });
@@ -387,8 +232,12 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
     let wrong = 0;
     let unattempted = 0;
 
-    NTA_CBT_QUESTIONS.forEach((q) => {
+    attemptQuestions.forEach((q) => {
       const chosen = savedOptions[q.id];
+      if (q.type === 'DESCRIPTIVE') {
+        if (!savedTextAnswers[q.id]?.trim()) unattempted += 1;
+        return;
+      }
       if (!chosen) {
         unattempted += 1;
       } else {
@@ -403,12 +252,13 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
       }
     });
 
-    const maxScore = NTA_CBT_QUESTIONS.length * 4;
+    const maxScore = attemptQuestions.reduce((sum, question) => sum + question.positiveMarks, 0);
     const attempted = correct + wrong;
     const accuracy = attempted > 0 ? Math.round((correct / attempted) * 100) : 0;
 
+    if (isSubmitted && existingSubmission) return { score: existingSubmission.totalScore, maxScore: existingSubmission.maxScore, correct, wrong, unattempted, accuracy: existingSubmission.accuracyPct };
     return { score, maxScore, correct, wrong, unattempted, accuracy };
-  }, [savedOptions]);
+  }, [savedOptions, savedTextAnswers, isSubmitted, existingSubmission]);
 
   const getPaletteButtonClass = (qId: string, isCurrent: boolean) => {
     const status = questionStatuses[qId] || 'NOT_VISITED';
@@ -468,10 +318,10 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
               </span>
               <span>•</span>
               <span className="font-mono text-[#3B82F6]">
-                Roll No: KA-SBO-26-0142
+                {currentUser.email}
               </span>
               <span className="hidden md:inline">•</span>
-              <span className="hidden md:inline">Candidate: Kavin Rajan</span>
+              <span className="hidden md:inline">Candidate: {currentUser.name}</span>
             </div>
             <h1 className="text-sm sm:text-base font-semibold text-[#F3F4F6] truncate">
               All-Academy JEE Main Full Syllabus CBT Mock Test #04
@@ -507,17 +357,6 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
             })}
           </div>
 
-          {!isSubmitted && (
-            <button
-              type="button"
-              onClick={() => setRemainingSeconds(3)}
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#0A0B0E] hover:bg-[#191D28] border border-[#232734] hover:border-brand-champagne font-mono text-[11px] text-[#9CA3AF] hover:text-[#F3F4F6] transition-colors"
-              title="Set timer to 3 seconds to test automatic expiry submission"
-            >
-              <span>Test 3s Expiry</span>
-            </button>
-          )}
-
           <div
             className={`px-4 py-2 rounded-md bg-[#0A0B0E] border flex items-center gap-2.5 ${
               remainingSeconds <= 10
@@ -543,6 +382,8 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
         </div>
       </header>
 
+      {submitError && <p role="alert" className="mx-4 mt-3 text-sm text-red-400">{submitError}</p>}
+
       {/* MAIN 70% / 30% NTA CBT EXAM WORKSPACE */}
       <div className="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-8 py-6 flex flex-col lg:flex-row gap-6">
         {/* LEFT COLUMN (70%): Active Question Display & NTA Action Bar */}
@@ -561,7 +402,7 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
                       Automatic Timer Expiry Submission (00:00:00)
                     </p>
                     <p className="text-xs text-[#F3F4F6] leading-relaxed">
-                      The allotted examination time reached zero. Your saved MCQ responses and active draft selection were automatically locked and submitted to the NTA CBT server.
+                      The allotted examination time reached zero. Your saved MCQ responses and active draft selection were automatically locked and saved in this browser demo.
                     </p>
                   </div>
                 </div>
@@ -615,14 +456,22 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setRemainingSeconds(180 * 60);
+                    setSavedOptions({});
+                    setSavedTextAnswers({});
+                    setDraftText('');
+                    setQuestionStatuses(Object.fromEntries(attemptQuestions.map((q) => [q.id, 'NOT_VISITED'])));
+                    setCurrentIndex(0);
+                    setDraftOption(null);
+                    const nextDeadline = Date.now() + EXAM_DURATION_SECONDS * 1000;
+                    setDeadline(nextDeadline);
+                    setRemainingSeconds(EXAM_DURATION_SECONDS);
                     setIsSubmitted(false);
                     setIsAutoSubmitted(false);
                     setAutoSubmitNotice(null);
                   }}
                   className="px-4 py-2.5 rounded-md bg-[#0A0B0E] border border-[#232734] text-xs font-medium text-[#F3F4F6] hover:border-brand-champagne"
                 >
-                  Reset Timer & Review Questions
+                  Start a New Attempt
                 </button>
                 <button
                   type="button"
@@ -641,7 +490,7 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
                   <div className="flex flex-wrap items-center gap-2.5">
                     <span className="font-mono text-xs font-semibold px-3 py-1 rounded-md bg-brand-champagne text-[#0A0B0E]">
                       Question {String(currentQuestion.number).padStart(2, '0')} of{' '}
-                      {NTA_CBT_QUESTIONS.length}
+                      {attemptQuestions.length}
                     </span>
                     <span className="text-xs font-medium text-[#F3F4F6] px-2.5 py-1 rounded bg-[#0A0B0E] border border-[#232734]">
                       {currentQuestion.subject}
@@ -668,41 +517,33 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
                   </p>
                 </div>
 
-                {/* 4 Clickable Options (A, B, C, D) */}
-                <div
-                  className="space-y-3"
-                  role="radiogroup"
-                  aria-label="Question Options"
-                >
-                  {currentQuestion.options.map((opt) => {
-                    const isSelected = draftOption === opt.label;
-                    return (
-                      <button
-                        key={opt.label}
-                        type="button"
-                        onClick={() => setDraftOption(opt.label)}
-                        className={`w-full text-left p-4 rounded-lg border transition-colors flex items-center gap-4 ${
-                          isSelected
-                            ? 'bg-brand-champagne/15 border-brand-champagne text-[#F3F4F6]'
-                            : 'bg-[#0A0B0E] border-[#232734] text-[#9CA3AF] hover:text-[#F3F4F6] hover:border-[#374151]'
-                        }`}
-                      >
-                        <span
-                          className={`w-8 h-8 rounded-md font-mono text-xs font-semibold flex items-center justify-center border shrink-0 transition-colors ${
-                            isSelected
-                              ? 'bg-brand-champagne text-[#0A0B0E] border-brand-champagne'
-                              : 'bg-[#13161F] text-[#9CA3AF] border-[#232734]'
-                          }`}
-                        >
-                          {opt.label}
-                        </span>
-                        <span className="text-sm sm:text-base font-medium">
-                          {opt.text}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {currentQuestion.type === 'DESCRIPTIVE' ? (
+                  <div className="space-y-2">
+                    <label htmlFor={`answer-${currentQuestion.id}`} className="text-xs text-[#9CA3AF]">Your written response</label>
+                    <textarea
+                      id={`answer-${currentQuestion.id}`}
+                      value={draftText}
+                      onChange={(event) => setDraftText(event.target.value)}
+                      rows={8}
+                      maxLength={12000}
+                      className="w-full rounded-lg border border-[#232734] bg-[#0A0B0E] p-4 text-sm text-[#F3F4F6]"
+                      placeholder="Write your answer here. Descriptive responses are pending teacher review."
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-3" role="radiogroup" aria-label="Question Options">
+                    {currentQuestion.options.map((opt) => {
+                      const isSelected = draftOption === opt.label;
+                      return (
+                        <button key={opt.label} type="button" role="radio" aria-checked={isSelected} onClick={() => setDraftOption(opt.label)}
+                          className={`w-full text-left p-4 rounded-lg border transition-colors flex items-center gap-4 ${isSelected ? 'bg-brand-champagne/15 border-brand-champagne text-[#F3F4F6]' : 'bg-[#0A0B0E] border-[#232734] text-[#9CA3AF] hover:text-[#F3F4F6] hover:border-[#374151]'}`}>
+                          <span className={`w-8 h-8 rounded-md font-mono text-xs font-semibold flex items-center justify-center border shrink-0 transition-colors ${isSelected ? 'bg-brand-champagne text-[#0A0B0E] border-brand-champagne' : 'bg-[#13161F] text-[#9CA3AF] border-[#232734]'}`}>{opt.label}</span>
+                          <span className="text-sm sm:text-base font-medium">{opt.text}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Bottom NTA Action Buttons */}
@@ -746,13 +587,13 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
             {/* Candidate Roll Card */}
             <div className="bg-[#0A0B0E] border border-[#232734] rounded-lg p-4 flex items-center justify-between">
               <div>
-                <p className="text-xs font-semibold text-[#F3F4F6]">Kavin Rajan</p>
+                <p className="text-xs font-semibold text-[#F3F4F6]">{currentUser.name}</p>
                 <p className="font-mono text-[11px] text-[#3B82F6] mt-0.5">
-                  Roll: KA-SBO-26-0142
+                  {currentUser.email}
                 </p>
               </div>
               <span className="font-mono text-[11px] text-brand-champagne px-2.5 py-1 rounded bg-[#13161F] border border-[#232734]">
-                SBO-JEE-2027-A
+                {currentUser.cohort || currentUser.programme || 'Academy Candidate'}
               </span>
             </div>
 
@@ -811,12 +652,12 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
                   Question Navigation Grid
                 </span>
                 <span className="font-mono text-[11px] text-[#9CA3AF]">
-                  Q01 – Q{NTA_CBT_QUESTIONS.length}
+                  Q01 – Q{attemptQuestions.length}
                 </span>
               </div>
 
               <div className="grid grid-cols-4 gap-2.5">
-                {NTA_CBT_QUESTIONS.map((q, idx) => {
+                {attemptQuestions.map((q, idx) => {
                   const isCurrent = idx === currentIndex;
                   return (
                     <button
@@ -828,6 +669,8 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
                         q.id,
                         isCurrent
                       )}`}
+                      aria-label={`Question ${q.number}, ${questionStatuses[q.id] || 'NOT_VISITED'}`}
+                      aria-current={isCurrent ? 'step' : undefined}
                     >
                       {String(q.number).padStart(2, '0')}
                     </button>
@@ -842,7 +685,7 @@ export const CbtExamAttemptPage: React.FC<CbtExamAttemptPageProps> = ({
             <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
               <span>Total Attempted</span>
               <span className="font-mono text-[#F3F4F6]">
-                {Object.keys(savedOptions).length} / {NTA_CBT_QUESTIONS.length} Questions
+                {Object.keys(savedOptions).length + Object.keys(savedTextAnswers).length} / {attemptQuestions.length} Questions
               </span>
             </div>
 

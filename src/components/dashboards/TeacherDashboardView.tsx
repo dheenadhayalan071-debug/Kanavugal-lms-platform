@@ -65,6 +65,7 @@ export const TeacherDashboardView: React.FC<{
     'Zero',
     '2 * B * L * v',
   ]);
+  const [qCorrectOption, setQCorrectOption] = useState<number>(0);
   const [qPositive, setQPositive] = useState<number>(4);
   const [qNegative, setQNegative] = useState<number>(1);
   const [questionSavedToast, setQuestionSavedToast] = useState<boolean>(false);
@@ -99,9 +100,10 @@ export const TeacherDashboardView: React.FC<{
     'LCR_Phasor_Resonance_Problems.pdf'
   );
   const [uploadContent, setUploadContent] = useState<string>(
-    'Derivation of impedance Z and quality factor Q in series LCR circuits with Supabase Storage PDF practice problems.'
+    'Derivation of impedance Z and quality factor Q in series LCR circuits with demo PDF practice problems.'
   );
   const [uploadSuccess, setUploadSuccess] = useState<boolean>(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Schedule Live Class State
   const [liveTitle, setLiveTitle] = useState<string>(
@@ -118,7 +120,7 @@ export const TeacherDashboardView: React.FC<{
 
   const handleAddQuestion = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!qPrompt.trim()) return;
+    if (!qPrompt.trim() || !Number.isFinite(qPositive) || qPositive <= 0 || (qType === 'MCQ' && (qOptions.some((option) => !option.trim()) || !Number.isInteger(qCorrectOption) || qCorrectOption < 0 || qCorrectOption > 3))) return;
     addQuestionToBank({
       programme: qProgramme,
       subject: qSubject,
@@ -129,7 +131,7 @@ export const TeacherDashboardView: React.FC<{
       authorName: currentUser.name,
       prompt: qPrompt.trim(),
       options: qType === 'MCQ' ? qOptions : [],
-      correctOptionIndex: qType === 'MCQ' ? 0 : undefined,
+      correctOptionIndex: qType === 'MCQ' ? qCorrectOption : undefined,
       positiveMarks: qPositive,
       negativeMarks: qType === 'MCQ' ? qNegative : 0,
       recommendedTimeSeconds: 75,
@@ -170,7 +172,9 @@ export const TeacherDashboardView: React.FC<{
   const handleUploadModule = (e: React.FormEvent) => {
     e.preventDefault();
     if (!uploadTitle.trim()) return;
-    uploadCourseModule({
+    setUploadError(null);
+    try {
+      uploadCourseModule({
       courseId: uploadCourseId,
       title: uploadTitle.trim(),
       videoSourceType: uploadSourceType,
@@ -178,7 +182,11 @@ export const TeacherDashboardView: React.FC<{
       pdfTitle: uploadPdfTitle.trim() || 'Lecture_Notes.pdf',
       content: uploadContent.trim(),
       durationMinutes: 45,
-    });
+      });
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : 'Unable to add module.');
+      return;
+    }
     setUploadSuccess(true);
     setTimeout(() => setUploadSuccess(false), 2500);
   };
@@ -563,6 +571,34 @@ export const TeacherDashboardView: React.FC<{
                 />
               </div>
 
+              {qType === 'MCQ' && (
+                <fieldset className="space-y-2">
+                  <legend className="block font-mono text-[11px] text-zinc-400 mb-1">ANSWER OPTIONS · SELECT CORRECT ANSWER</legend>
+                  {qOptions.map((option, index) => (
+                    <div key={index} className="flex items-center gap-2">
+                      <input
+                        type="radio"
+                        name="correct-option"
+                        aria-label={`Option ${String.fromCharCode(65 + index)} is correct`}
+                        checked={qCorrectOption === index}
+                        onChange={() => setQCorrectOption(index)}
+                        className="accent-[#F2FF00]"
+                      />
+                      <label className="sr-only" htmlFor={`q-option-${index}`}>Option {String.fromCharCode(65 + index)}</label>
+                      <input
+                        id={`q-option-${index}`}
+                        type="text"
+                        required
+                        value={option}
+                        onChange={(event) => setQOptions((prev) => prev.map((value, idx) => idx === index ? event.target.value : value))}
+                        placeholder={`Option ${String.fromCharCode(65 + index)}`}
+                        className="w-full px-2.5 py-2 bg-[#0D0D0D] border border-zinc-700 text-[#E9E3D5] font-mono text-xs rounded-none"
+                      />
+                    </div>
+                  ))}
+                </fieldset>
+              )}
+
               <button
                 type="submit"
                 className="w-full py-3 bg-[#173F46] text-[#F2FF00] font-mono text-xs font-bold border-2 border-[#F2FF00] hover:bg-[#F2FF00] hover:text-[#0D0D0D] transition-colors duration-75 rounded-none cursor-pointer"
@@ -694,16 +730,17 @@ export const TeacherDashboardView: React.FC<{
         <section aria-label="Upload Course Materials" className="max-w-3xl space-y-6">
           <div>
             <div className="font-mono text-xs text-[#F2FF00]">
-              VIDEO HOSTING POLICY · YOUTUBE UNLISTED OR STREAM + SUPABASE STORAGE PDF
+              DEMO CONTENT · EXTERNAL MEDIA URL + BROWSER-LOCAL COURSE RECORD
             </div>
             <h2 className="font-display text-2xl font-black text-[#E9E3D5] mt-1">
               PUBLISH NEW LESSON &amp; WORKSHEET
             </h2>
           </div>
 
+          {uploadError && <p role="alert" className="text-sm text-red-400">{uploadError}</p>}
           {uploadSuccess && (
             <div className="p-4 bg-[#173F46] border-2 border-[#F2FF00] font-mono text-xs text-[#F2FF00] font-bold">
-              ✓ Lesson published with video stream and Supabase Storage PDF!
+              ✓ Lesson added to this browser's demo course catalog.
             </div>
           )}
 

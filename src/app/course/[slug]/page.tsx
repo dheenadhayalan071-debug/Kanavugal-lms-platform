@@ -15,6 +15,7 @@ import {
   getModuleLockStatus,
 } from '../../../lib/lmsLogic';
 import { ModuleLockStatus } from '../../../types/prisma';
+import { NotFoundPage } from '../../../components/NotFound';
 
 export const CourseOverviewPage: React.FC<{ slug: string }> = ({ slug }) => {
   const {
@@ -27,8 +28,8 @@ export const CourseOverviewPage: React.FC<{ slug: string }> = ({ slug }) => {
     enrollInCourse,
   } = useLms();
 
-  const course =
-    courses.find((c) => c.slug === slug) ?? courses[0];
+  const course = courses.find((c) => c.slug === slug);
+  if (!course) return <NotFoundPage title="Course not found" />;
 
   const courseModules = modules
     .filter((m) => m.courseId === course.id)

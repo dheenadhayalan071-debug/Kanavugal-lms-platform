@@ -698,17 +698,16 @@ export const AdminDashboardView: React.FC<{
               </button>
             </form>
 
-            {/* Database Permission System (Supabase RLS Policies) */}
+            {/* Illustrative security policy only: this is not enforced in the browser demo. */}
             <div className="lg:col-span-6 bg-zinc-950 border-2 border-[#E9E3D5] p-6 space-y-4 brutal-shadow-petrol">
               <div className="font-mono text-xs text-[#FF0000] font-bold">
-                DATABASE SECURITY · SUPABASE ROW-LEVEL SECURITY (RLS)
+                SECURITY BLUEPRINT · NOT ACTIVE IN THIS DEMO
               </div>
               <h3 className="font-display text-xl font-black text-[#E9E3D5]">
-                ENFORCED POSTGRESQL RLS POLICIES
+                EXAMPLE SERVER-SIDE ACCESS POLICY
               </h3>
               <p className="text-xs text-zinc-300">
-                Security is enforced at the PostgreSQL database layer via signed
-                JWT role claims—never by merely hiding buttons in the frontend.
+                No database or row-level security is connected. Browser route checks are not authorization; apply and test server-side policies before handling real records.
               </p>
               <pre className="p-4 bg-[#0D0D0D] border border-zinc-800 font-mono text-[11px] text-[#E9E3D5] overflow-x-auto leading-relaxed">
                 <code>{`-- 1. Students can only access courses after Admin Approval

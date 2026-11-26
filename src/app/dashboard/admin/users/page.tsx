@@ -10,8 +10,8 @@ export const AdminUsersPage: React.FC = () => {
     linkParentAndStudent,
   } = useMockGlobal();
 
-  const [parentIdInput, setParentIdInput] = useState('PAR-KA-2026-0119');
-  const [studentIdInput, setStudentIdInput] = useState('STU-SBO-2027-0195');
+  const [parentIdInput, setParentIdInput] = useState('usr_parent_01');
+  const [studentIdInput, setStudentIdInput] = useState('usr_student_01');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const triggerToast = (msg: string) => {
@@ -26,17 +26,21 @@ export const AdminUsersPage: React.FC = () => {
   ) => {
     setAccountApprovalStatus(id, nextStatus);
     triggerToast(
-      `${fullName} account status updated to ${nextStatus} in PostgreSQL.`
+      `${fullName} account status updated to ${nextStatus} in the browser demo.`
     );
   };
 
   const handleLinkParentStudentId = (e: React.FormEvent) => {
     e.preventDefault();
     if (!parentIdInput.trim() || !studentIdInput.trim()) return;
-    const newRow = linkParentAndStudent(parentIdInput, studentIdInput);
+    try {
+      const newRow = linkParentAndStudent(parentIdInput, studentIdInput);
     triggerToast(
-      `Linked Parent ID ${newRow.parentId} to Student ID ${newRow.studentId}.`
-    );
+        `Linked ${newRow.parentName} to ${newRow.studentName}.`
+      );
+    } catch (error) {
+      triggerToast(error instanceof Error ? error.message : 'Unable to link accounts.');
+    }
   };
 
   return (

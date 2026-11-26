@@ -49,7 +49,6 @@ export const StudentDashboardView: React.FC<{
     progress,
     navigate,
     enrollInCourse,
-    signInAsDemoUser,
   } = useLms();
 
   const [downloadedPdfId, setDownloadedPdfId] = useState<string | null>(null);
@@ -94,22 +93,6 @@ export const StudentDashboardView: React.FC<{
           </div>
         </div>
 
-        <div className="pt-4 border-t border-zinc-800 flex flex-wrap items-center gap-4">
-          <button
-            type="button"
-            onClick={() => signInAsDemoUser('usr_admin_01')}
-            className="px-5 py-3 bg-[#F2FF00] text-[#0D0D0D] font-mono text-xs font-bold border-2 border-[#E9E3D5] brutal-shadow-petrol hover:bg-[#173F46] hover:text-[#F2FF00] transition-colors duration-75 rounded-none cursor-pointer"
-          >
-            Switch to Admin Account to Approve Now →
-          </button>
-          <button
-            type="button"
-            onClick={() => signInAsDemoUser('usr_student_01')}
-            className="px-5 py-3 bg-[#0D0D0D] text-[#E9E3D5] font-mono text-xs font-bold border-2 border-zinc-700 hover:border-[#E9E3D5] rounded-none cursor-pointer"
-          >
-            Switch to Approved Student (Kavin Rajan)
-          </button>
-        </div>
       </div>
     );
   }
@@ -439,7 +422,7 @@ export const StudentDashboardView: React.FC<{
         </section>
       )}
 
-      {/* 4. STUDY MATERIALS (Supabase Storage PDFs & Worksheets) */}
+      {/* 4. STUDY MATERIALS (Demo PDFs & Worksheets) */}
       {activeTab === 'materials' && (
         <section aria-label="Study Materials and PDFs" className="space-y-6">
           <div>

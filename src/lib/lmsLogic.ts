@@ -211,7 +211,7 @@ export function getEnrolledCourses(
 }
 
 /**
- * Validates credentials for the Supabase Auth UI portal.
+ * Validates the sign-in form fields for the browser demo.
  */
 export function validateAuthCredentials(
   email: string,
@@ -253,6 +253,7 @@ export function evaluateExamSubmission(
   let mcqScore = 0;
   let maxScore = 0;
   let attemptedCount = 0;
+  let accuracyAttemptedCount = 0;
   let correctCount = 0;
   let wrongCount = 0;
   let unattemptedCount = 0;
@@ -268,6 +269,7 @@ export function evaluateExamSubmission(
       maxMarks: number;
       correct: number;
       attempted: number;
+      scorableAttempted: number;
       totalTime: number;
       questionCount: number;
     }
@@ -292,19 +294,21 @@ export function evaluateExamSubmission(
     const subItem = subjectMap.get(q.subject)!;
     subItem.maxMarks += q.positiveMarks;
 
-    if (!chapterMap.has(q.chapter)) {
-      chapterMap.set(q.chapter, {
+    const chapterKey = `${q.subject}::${q.chapter}`;
+    if (!chapterMap.has(chapterKey)) {
+      chapterMap.set(chapterKey, {
         chapter: q.chapter,
         subject: q.subject,
         scoredMarks: 0,
         maxMarks: 0,
         correct: 0,
         attempted: 0,
+        scorableAttempted: 0,
         totalTime: 0,
         questionCount: 0,
       });
     }
-    const chapItem = chapterMap.get(q.chapter)!;
+    const chapItem = chapterMap.get(chapterKey)!;
     chapItem.maxMarks += q.positiveMarks;
     chapItem.totalTime += spent;
     chapItem.questionCount += 1;
@@ -325,6 +329,8 @@ export function evaluateExamSubmission(
     chapItem.attempted += 1;
 
     if (q.type === 'MCQ') {
+      accuracyAttemptedCount += 1;
+      chapItem.scorableAttempted += 1;
       const selectedIdx = Number(rawAns);
       if (selectedIdx === q.correctOptionIndex) {
         mcqScore += q.positiveMarks;
@@ -341,10 +347,7 @@ export function evaluateExamSubmission(
         subItem.wrongCount += 1;
       }
     } else {
-      // Descriptive question: counted as attempted; teacher score added via manualDescriptiveScore
-      correctCount += 1;
-      subItem.correctCount += 1;
-      chapItem.correct += 1;
+      // Descriptive responses are attempted, but cannot be marked correct until teacher review.
     }
   }
 
@@ -367,20 +370,24 @@ export function evaluateExamSubmission(
     scoredMarks: c.scoredMarks,
     maxMarks: c.maxMarks,
     accuracyPct:
-      c.attempted > 0 ? Math.round((c.correct / c.attempted) * 100) : 0,
+      c.scorableAttempted > 0 ? Math.round((c.correct / c.scorableAttempted) * 100) : 0,
     avgTimeSeconds:
       c.questionCount > 0 ? Math.round(c.totalTime / c.questionCount) : 0,
   }));
 
-  const totalScore = mcqScore + manualDescriptiveScore;
+  const descriptiveMax = questions
+    .filter((q) => q.type === 'DESCRIPTIVE')
+    .reduce((sum, q) => sum + q.positiveMarks, 0);
+  const boundedDescriptiveScore = Math.min(descriptiveMax, Math.max(0, Number.isFinite(manualDescriptiveScore) ? manualDescriptiveScore : 0));
+  const totalScore = mcqScore + boundedDescriptiveScore;
   const accuracyPct =
-    attemptedCount > 0
-      ? Math.round((correctCount / attemptedCount) * 100)
+    accuracyAttemptedCount > 0
+      ? Math.round((correctCount / accuracyAttemptedCount) * 100)
       : 0;
 
   return {
     mcqScore,
-    descriptiveScore: manualDescriptiveScore,
+    descriptiveScore: boundedDescriptiveScore,
     totalScore,
     maxScore,
     accuracyPct,
