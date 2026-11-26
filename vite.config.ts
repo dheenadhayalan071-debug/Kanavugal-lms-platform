@@ -6,13 +6,19 @@ import {defineConfig} from 'vite';
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url));
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
+  const productionMockReplacement = path.resolve(projectRoot, 'src/data/emptyMockDatabase.ts');
+  const productionAppReplacement = path.resolve(projectRoot, 'src/ProductionApp.tsx');
   return {
     plugins: [react(), tailwindcss()],
     resolve: {
-      alias: {
-        '@': path.resolve(projectRoot, '.'),
-      },
+      alias: [
+        { find: '@', replacement: path.resolve(projectRoot, '.') },
+        ...(command === 'build' ? [
+          { find: './App.tsx', replacement: productionAppReplacement },
+          { find: '../data/mockDatabase', replacement: productionMockReplacement },
+        ] : []),
+      ],
     },
     server: {
       allowedHosts: true as const,

@@ -43,9 +43,39 @@ import { NotFoundPage } from './components/NotFound';
 import { Role } from './types/prisma';
 
 const AppRouter: React.FC = () => {
-  const { currentPath, isAuthenticated, currentUser, courses, modules, exams, questions } = useLms();
+  const { currentPath, isAuthenticated, currentUser, courses, modules, exams, questions, authLoading, authMode, signOut } = useLms();
 
   const cleanPath = currentPath.split('?')[0].replace(/\/+$/, '') || '/';
+
+  if (authLoading) {
+    return <div className="min-h-screen bg-[#0A0B0E] text-[#9CA3AF] flex items-center justify-center font-mono text-xs">Checking secure session…</div>;
+  }
+
+  if (authMode === 'live' && isAuthenticated && currentUser.approvalStatus !== 'APPROVED') {
+    return (
+      <main className="min-h-screen bg-[#0A0B0E] text-[#F3F4F6] flex items-center justify-center p-6">
+        <section className="max-w-lg rounded-xl border border-[#232734] bg-[#13161F] p-8 text-center">
+          <h1 className="text-2xl font-bold">Account awaiting approval</h1>
+          <p className="mt-3 text-sm leading-6 text-[#9CA3AF]">Your sign-in is verified, but an academy administrator must approve and assign your access before you can enter the LMS.</p>
+          <button className="mt-6 rounded-md border border-[#3A3E4B] px-4 py-2 text-sm" onClick={signOut}>Sign out</button>
+        </section>
+      </main>
+    );
+  }
+
+  if (authMode === 'live' && isAuthenticated && cleanPath !== '/login') {
+    return (
+      <main className="min-h-screen bg-[#0A0B0E] text-[#F3F4F6] flex items-center justify-center p-6">
+        <section className="max-w-xl rounded-xl border border-[#232734] bg-[#13161F] p-8">
+          <p className="text-xs font-mono uppercase tracking-widest text-brand-champagne">Secure account connected</p>
+          <h1 className="mt-3 text-2xl font-bold">Welcome, {currentUser.name || currentUser.email}</h1>
+          <p className="mt-3 text-sm leading-6 text-[#9CA3AF]">Your authenticated profile is live. LMS records are not yet wired to the new database, so demo courses, grades, fees, and student data are intentionally hidden rather than shown as real records.</p>
+          <p className="mt-4 text-xs text-[#9CA3AF]">Next: finish the live data adapters and approved account provisioning before opening the workspace.</p>
+          <button className="mt-6 rounded-md border border-[#3A3E4B] px-4 py-2 text-sm" onClick={signOut}>Sign out</button>
+        </section>
+      </main>
+    );
+  }
 
   // Root (/) directs signed-in users to their own workspace.
   if (cleanPath === '/') {

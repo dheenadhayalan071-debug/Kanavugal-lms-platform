@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { load, save, GLOBAL_STORAGE_KEY, formatDateTime } from '../lib/storage';
+import { isDemoMode } from '../lib/supabase';
 import { useLms } from './LmsContext';
 import {
   GlobalAnnouncementRecord,
@@ -157,14 +158,15 @@ export const MockGlobalProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const { users, approveStudent, rejectStudent, linkChildToParent } = useLms();
-  const persisted = load<Record<string, unknown>>(GLOBAL_STORAGE_KEY, {});
-  const [globalAnnouncements, setGlobalAnnouncements] = useState<GlobalAnnouncementRecord[]>(Array.isArray(persisted.globalAnnouncements) ? persisted.globalAnnouncements as GlobalAnnouncementRecord[] : INITIAL_GLOBAL_ANNOUNCEMENTS);
+  const persisted = isDemoMode ? load<Record<string, unknown>>(GLOBAL_STORAGE_KEY, {}) : {};
+  const [globalAnnouncements, setGlobalAnnouncements] = useState<GlobalAnnouncementRecord[]>(isDemoMode ? (Array.isArray(persisted.globalAnnouncements) ? persisted.globalAnnouncements as GlobalAnnouncementRecord[] : INITIAL_GLOBAL_ANNOUNCEMENTS) : []);
 
-  const [userApprovals, setUserApprovals] = useState<ManagedUserApprovalRecord[]>(Array.isArray(persisted.userApprovals) ? persisted.userApprovals as ManagedUserApprovalRecord[] : INITIAL_USER_APPROVALS);
+  const [userApprovals, setUserApprovals] = useState<ManagedUserApprovalRecord[]>(isDemoMode ? (Array.isArray(persisted.userApprovals) ? persisted.userApprovals as ManagedUserApprovalRecord[] : INITIAL_USER_APPROVALS) : []);
 
-  const [parentStudentLinks, setParentStudentLinks] = useState<ParentStudentLinkRecord[]>(Array.isArray(persisted.parentStudentLinks) ? persisted.parentStudentLinks as ParentStudentLinkRecord[] : INITIAL_PARENT_LINKS);
+  const [parentStudentLinks, setParentStudentLinks] = useState<ParentStudentLinkRecord[]>(isDemoMode ? (Array.isArray(persisted.parentStudentLinks) ? persisted.parentStudentLinks as ParentStudentLinkRecord[] : INITIAL_PARENT_LINKS) : []);
 
   useEffect(() => {
+    if (!isDemoMode) return;
     save(GLOBAL_STORAGE_KEY, { globalAnnouncements, userApprovals, parentStudentLinks });
   }, [globalAnnouncements, userApprovals, parentStudentLinks]);
 

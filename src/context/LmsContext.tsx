@@ -35,6 +35,7 @@ import {
 } from '../data/mockDatabase';
 import { load, save, LMS_STORAGE_KEY, formatDateTime, formatDate } from '../lib/storage';
 import { createSession, destroySession, readSession, DEMO_PASSWORD } from '../lib/auth';
+import { isDemoMode, isLiveBackendConfigured, supabase } from '../lib/supabase';
 import {
   approveStudentAccount,
   enrollUserInCourse,
@@ -63,7 +64,9 @@ interface LmsContextValue {
   enrollments: Enrollment[];
   progress: Progress[];
   isAuthenticated: boolean;
-  signInWithEmail: (email: string, password: string, role: Role) => boolean;
+  authLoading: boolean;
+  authMode: 'demo' | 'live' | 'unconfigured';
+  signInWithEmail: (email: string, password: string, role: Role) => Promise<boolean>;
   registerStudentSelf: (payload: {
     name: string;
     email: string;
@@ -134,6 +137,42 @@ interface LmsContextValue {
 
 const LmsContext = createContext<LmsContextValue | undefined>(undefined);
 
+const EMPTY_USER: User = {
+  id: '',
+  email: '',
+  name: '',
+  role: Role.STUDENT,
+  approvalStatus: ApprovalStatus.PENDING_APPROVAL,
+};
+
+function mapLiveProfile(profile: {
+  id: string;
+  email: string;
+  full_name: string | null;
+  phone: string | null;
+  role: string;
+  status: string;
+  branch_id: string | null;
+  class_level: string | null;
+}): User {
+  const roles = Object.values(Role) as string[];
+  const role = roles.includes(profile.role) ? profile.role as Role : Role.STUDENT;
+  return {
+    id: profile.id,
+    email: profile.email,
+    name: profile.full_name ?? '',
+    phone: profile.phone ?? undefined,
+    role,
+    approvalStatus: profile.status === 'APPROVED'
+      ? ApprovalStatus.APPROVED
+      : profile.status === 'PENDING'
+        ? ApprovalStatus.PENDING_APPROVAL
+        : ApprovalStatus.REJECTED,
+    branchId: profile.branch_id ?? undefined,
+    classGrade: profile.class_level ?? undefined,
+  };
+}
+
 export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
@@ -143,9 +182,9 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
     return full;
   });
 
-  const persisted = load<Record<string, unknown>>(LMS_STORAGE_KEY, {});
-  const savedUsers = Array.isArray(persisted.users) ? persisted.users as User[] : SEED_USERS;
-  const savedSession = readSession();
+  const persisted = isDemoMode ? load<Record<string, unknown>>(LMS_STORAGE_KEY, {}) : {};
+  const savedUsers = isDemoMode && Array.isArray(persisted.users) ? persisted.users as User[] : [];
+  const savedSession = isDemoMode ? readSession() : null;
   const sessionUser = savedSession ? savedUsers.find((u) => u.id === savedSession.userId) : undefined;
 
   const [mockRole, setMockRole] = useState<MockRole>(() => {
@@ -158,13 +197,14 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
     return 'STUDENT';
   });
 
-  const persistedArray = <T,>(key: string, fallback: T[]): T[] => Array.isArray(persisted[key]) ? persisted[key] as T[] : fallback;
+  const persistedArray = <T,>(key: string, fallback: T[]): T[] => isDemoMode && Array.isArray(persisted[key]) ? persisted[key] as T[] : (isDemoMode ? fallback : []);
   const [users, setUsers] = useState<User[]>(savedUsers);
   const [currentUserId, setCurrentUserId] = useState<string>(sessionUser?.id ?? '');
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(Boolean(sessionUser));
+  const [authLoading, setAuthLoading] = useState<boolean>(isLiveBackendConfigured);
   const [branches, setBranches] = useState<Branch[]>(persistedArray('branches', SEED_BRANCHES));
-  const [batches] = useState<Batch[]>(SEED_BATCHES);
-  const [courses] = useState<Course[]>(SEED_COURSES);
+  const [batches] = useState<Batch[]>(isDemoMode ? SEED_BATCHES : []);
+  const [courses] = useState<Course[]>(isDemoMode ? SEED_COURSES : []);
   const [modules, setModules] = useState<Module[]>(persistedArray('modules', SEED_MODULES));
   const [liveClasses, setLiveClasses] = useState<LiveClassSession[]>(persistedArray('liveClasses', SEED_LIVE_CLASSES));
   const [questions, setQuestions] = useState<QuestionItem[]>(persistedArray('questions', SEED_QUESTIONS));
@@ -175,16 +215,92 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
   const [enrollments, setEnrollments] = useState<Enrollment[]>(persistedArray('enrollments', SEED_ENROLLMENTS));
   const [progress, setProgress] = useState<Progress[]>(persistedArray('progress', SEED_PROGRESS));
 
-  const currentUser =
-    users.find((u) => u.id === currentUserId) ?? users[0];
+  const currentUser = users.find((u) => u.id === currentUserId) ?? (isDemoMode ? users[0] ?? EMPTY_USER : EMPTY_USER);
 
   useEffect(() => {
+    if (!isDemoMode) return;
     save(LMS_STORAGE_KEY, {
       users, branches, modules, liveClasses, questions, exams, submissions,
       feeRecords, announcements, enrollments, progress,
     });
   }, [users, branches, modules, liveClasses, questions, exams, submissions,
       feeRecords, announcements, enrollments, progress]);
+
+  const hydrateLiveProfile = async (userId: string): Promise<User | null> => {
+    if (!supabase) return null;
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('id,email,full_name,phone,role,status,branch_id,class_level')
+      .eq('id', userId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return null;
+    const profile = mapLiveProfile(data);
+    setUsers([profile]);
+    setCurrentUserId(profile.id);
+    setMockRole(profile.role);
+    setIsAuthenticated(true);
+    return profile;
+  };
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthLoading(false);
+      return;
+    }
+    let active = true;
+    const applySession = async (userId: string | null) => {
+      if (!active) return;
+      setAuthLoading(true);
+      if (!userId) {
+        setUsers([]);
+        setCurrentUserId('');
+        setIsAuthenticated(false);
+        setAuthLoading(false);
+        return;
+      }
+      try {
+        const profile = await hydrateLiveProfile(userId);
+        if (!active) return;
+        if (!profile) {
+          setUsers([]);
+          setCurrentUserId('');
+          setIsAuthenticated(false);
+        }
+      } catch (error) {
+        console.error('Unable to load the authenticated LMS profile.', error);
+        if (active) {
+          setUsers([]);
+          setCurrentUserId('');
+          setIsAuthenticated(false);
+        }
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    };
+
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (error) throw error;
+      return applySession(data.session?.user.id ?? null);
+    }).catch((error) => {
+      console.error('Unable to restore the Supabase session.', error);
+      if (active) {
+        setUsers([]);
+        setCurrentUserId('');
+        setIsAuthenticated(false);
+        setAuthLoading(false);
+      }
+    });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      void Promise.resolve().then(() => applySession(session?.user.id ?? null));
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -215,23 +331,45 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
 
-  const signInWithEmail = (
+  const signInWithEmail = async (
     email: string,
-    password?: string,
+    password: string,
     role: Role = Role.STUDENT
-  ) => {
-    const normalized = email.trim().toLowerCase();
-    const found = users.find((u) => u.email.toLowerCase() === normalized);
-    if (!found || !password || password !== DEMO_PASSWORD || found.role !== role) {
-      return false;
+  ): Promise<boolean> => {
+    if (isDemoMode) {
+      const normalized = email.trim().toLowerCase();
+      const found = users.find((u) => u.email.toLowerCase() === normalized);
+      if (!found || password !== DEMO_PASSWORD || found.role !== role) return false;
+      if (found.approvalStatus !== ApprovalStatus.APPROVED) return false;
+      setCurrentUserId(found.id);
+      setMockRole(found.role);
+      setIsAuthenticated(true);
+      createSession(found.id, found.email, found.role);
+      navigate(`/dashboard/${found.role.toLowerCase()}`);
+      return true;
     }
-    if (found.approvalStatus !== ApprovalStatus.APPROVED) return false;
-    setCurrentUserId(found.id);
-    setMockRole(found.role);
-    setIsAuthenticated(true);
-    createSession(found.id, found.email, found.role);
-    navigate(`/dashboard/${found.role.toLowerCase()}`);
-    return true;
+
+    if (!supabase) return false;
+    try {
+      setAuthLoading(true);
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim().toLowerCase(),
+        password,
+      });
+      if (error || !data.user) return false;
+      const profile = await hydrateLiveProfile(data.user.id);
+      if (!profile) {
+        await supabase.auth.signOut();
+        return false;
+      }
+      navigate(`/dashboard/${profile.role.toLowerCase()}`);
+      return true;
+    } catch (error) {
+      console.error('Supabase sign-in failed.', error);
+      return false;
+    } finally {
+      setAuthLoading(false);
+    }
   };
 
   const registerStudentSelf = (payload: {
@@ -518,7 +656,9 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const signOut = () => {
+    if (supabase) void supabase.auth.signOut();
     destroySession();
+    setUsers(isDemoMode ? SEED_USERS : []);
     setCurrentUserId('');
     setIsAuthenticated(false);
     navigate('/login');
@@ -589,6 +729,8 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
         enrollments,
         progress,
         isAuthenticated,
+        authLoading,
+        authMode: isDemoMode ? 'demo' : isLiveBackendConfigured ? 'live' : 'unconfigured',
         signInWithEmail,
         registerStudentSelf,
         createAccountByAdmin,

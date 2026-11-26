@@ -46,7 +46,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
               }}
               className="w-full py-2.5 rounded-md bg-[#0A0B0E] border border-[#232734] text-sm text-[#9CA3AF]"
             >
-              Clear demo data &amp; sign in again
+              Clear local browser data &amp; sign in again
             </button>
           </div>
         </div>

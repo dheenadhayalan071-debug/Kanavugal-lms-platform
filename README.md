@@ -1,32 +1,40 @@
 # Kanavugal Academy LMS
 
-A React + TypeScript learning-management-system prototype for academy students, teachers, parents, and administrators. It currently runs as a **single-browser demo**: seeded records and changes persist in that browser's `localStorage`. There is no API server, Postgres connection, Supabase project, or production-grade identity provider wired into this repository yet.
+A React + TypeScript learning-management-system application for students, teachers, parents, and administrators. The repository is moving from its original single-browser demo to Supabase-backed authentication and PostgreSQL. **The live database schema and invite-only auth foundation now exist; the learning, exam, classroom, attendance, and finance screens are still being migrated from demo state and are not yet ready for real student data.**
 
-> **Do not deploy this build for real student, exam, or financial data.** Frontend route checks and the shared demo password are for usability/testing only. Browser storage, demo users, exam answer keys, and role data can be inspected or changed by the browser user. Production requires server-side authentication/authorization, an API, database migrations, and server-side grading.
+> **Not production-ready yet.** Use only test accounts and synthetic data until the remaining data adapters, account onboarding, storage, deployment variables, and end-to-end authorization checks are complete. The application deliberately hides seeded LMS records whenever a live backend is configured.
 
 ## Run locally
 
 Requirements: Node.js 22+ and npm.
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite (normally `http://localhost:3000`). The SPA supports direct dashboard, course, classroom, and exam routes.
+Without Supabase settings, the development server runs the isolated local demo. Production builds never enable demo authentication. Copy `.env.example` to `.env.local` to test live Auth against an explicitly chosen Supabase project:
 
-## Demo sign-in
+```sh
+VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+VITE_SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+```
 
-All seeded identities use the shared passphrase `kanavugal2026`. Select the matching role and use one of these emails:
+Only the Supabase publishable/legacy anon key belongs in a browser app. **Never** expose a service-role key, `sb_secret_*` key, Postgres password, or privileged credential through `VITE_*` variables.
 
-| Role | Email |
-| --- | --- |
-| Student | `kavin.rajan@kanavugal.academy` |
-| Teacher | `ananya.velu@kanavugal.academy` |
-| Parent | `rajan.parent@kanavugal.academy` |
-| Admin | `ops@kanavugal.academy` |
+## Local-only demo
 
-This is not password storage or authentication suitable for production. Sign out to end the browser session. Demo records are versioned and persisted separately in local storage; browser storage can be reset with the app's error recovery or by clearing site data.
+The seeded identities use the shared passphrase `kanavugal2026`; these are synthetic demo accounts, not academy accounts. The demo UI is available only in Vite development mode without live Supabase settings. Do not reuse demo credentials for a real identity or import demo data into production.
+
+## Live authentication and database
+
+- `src/lib/supabase.ts` creates the browser client only from the public Supabase URL and publishable/anon key.
+- Live sign-in uses Supabase Auth email/password and loads the authenticated user's row from `public.profiles`; the role selector and browser-stored demo session are not used in live mode.
+- The Supabase project is configured for invite/approved accounts: public signups are disabled, email confirmation is required, and the initial redirect points to the Vercel production alias.
+- `supabase/migrations/202611240001_initial_lms.sql` defines profiles, branches, batches, courses/modules, enrollments/progress, questions with isolated answer keys, exams/submissions, announcements, live classes, fees, audit events, database role helpers, and row-level security policies.
+- New Auth users receive a `PENDING` profile as a `STUDENT`; user metadata cannot set a role. Only an already-approved administrator can use the access-management RPC to assign non-admin roles. A one-time database bootstrap can promote only the explicitly approved, email-confirmed owner address, and only while no approved LMS admin exists.
+- Production builds compile the sign-in-only shell and replace the demo fixture module with empty lists. They do not ship demo account emails, passphrase, or seeded student records. The live shell currently hides LMS records rather than rendering fake courses, grades, fee details, or student data.
+- The remaining work is to replace the local state operations with database-backed, RLS-checked repositories, build staff invite/approval UI and password onboarding, and complete SMTP setup.
 
 ## Commands
 
@@ -38,21 +46,18 @@ npm run build      # production static build
 npm run check      # typecheck + tests
 ```
 
-## Current architecture
+## Remaining launch work
 
-- `src/main.tsx` mounts the Vite SPA with StrictMode and a top-level error boundary.
-- `src/App.tsx` maps URL paths to lazy-loaded page components and enforces demo-session/role checks.
-- `src/context/LmsContext.tsx` contains demo account, course, attendance, fee, exam, and progress state.
-- `src/context/MockGlobalContext.tsx` contains academy-wide announcements, approvals, and guardian links.
-- `src/lib/storage.ts` provides versioned local persistence; `src/lib/lmsLogic.ts` contains scoring, progress, enrollment, and approval helpers.
-- `prisma/schema.prisma` is a **design artifact only**. It does not currently back the app and its model types still need to be reconciled with `src/types/prisma.ts` before a database is connected.
+1. Wire all LMS reads/writes to the database; remove browser persistence as a source of authority and add integration tests for each role and RLS boundary.
+2. Implement safe staff invitations and initial administrator bootstrap; finish invite acceptance, password setup/reset, and email delivery using a verified SMTP provider.
+3. Reconcile the remaining product features with database-backed authorization (including attendance, file storage, fees/payments, and meeting links); upload content only to private, access-controlled storage.
+4. Add environment variables to the appropriate Vercel environments, validate preview and production builds, configure final domain redirects, and deploy only after the migration is reviewed and CI/security checks pass.
+5. Confirm approved staff/student/batch rosters and role assignments before creating real identities or importing personal data. Add monitoring, backups, privacy/retention controls, and a security review.
 
-## Before a real deployment
+## Architecture
 
-1. Choose and configure a production identity provider (recommended: Supabase Auth) and enforce role checks on the server/API, not in React.
-2. Provision Postgres, reconcile Prisma schema/types, create migrations, and replace browser-only storage with authenticated API calls.
-3. Move exam questions and answer keys to server-side protected storage; score and persist submissions server-side, with audited teacher grading for descriptive responses.
-4. Replace seeded personal/financial data, Zoom credentials, fake media paths, and simulated payment flows with valid, access-controlled records and storage.
-5. Add backups, monitoring, privacy/retention controls, security review, and end-to-end tests against a staging backend.
-
-There is intentionally no `.env`-based pseudo-configuration: adding database or Supabase variables without implementing their use would not make this app secure or connected.
+- `src/App.tsx` maps URL paths to lazy-loaded page components.
+- `src/context/LmsContext.tsx` and `src/context/MockGlobalContext.tsx` retain legacy demo operations; these must not be treated as the live persistence layer.
+- `src/lib/lmsLogic.ts` contains pure demo scoring, progress, enrollment, and approval helpers.
+- `supabase/migrations/` is the source-controlled database migration history.
+- `prisma/schema.prisma` remains a design artifact and is not connected to this Vite application.
