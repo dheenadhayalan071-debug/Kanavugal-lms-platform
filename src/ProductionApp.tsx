@@ -69,15 +69,20 @@ export default function ProductionApp() {
       .eq('id', userId).maybeSingle();
     if (error) throw error;
     if (data?.status === 'PENDING' && data.email.toLowerCase() === INITIAL_ADMIN_EMAIL) {
+      // Refresh even when the one-time RPC reports a race/already-bootstrapped result.
+      // This avoids leaving a stale PENDING profile in the browser after successful promotion.
       const { error: bootstrapError } = await supabase.rpc('bootstrap_initial_admin');
-      if (!bootstrapError) {
-        const { data: bootstrapped, error: refreshError } = await supabase.from('profiles')
-          .select('id,email,full_name,role,status,branch_id,class_level,academic_track,created_at')
-          .eq('id', userId).maybeSingle();
-        if (refreshError) throw refreshError;
-        setProfile(bootstrapped as LiveProfile | null);
+      const { data: refreshed, error: refreshError } = await supabase.from('profiles')
+        .select('id,email,full_name,role,status,branch_id,class_level,academic_track,created_at')
+        .eq('id', userId).maybeSingle();
+      if (refreshError) throw refreshError;
+      if (!bootstrapError || refreshed?.role === Role.ADMIN) {
+        setProfile(refreshed as LiveProfile | null);
         return;
       }
+      // Invitation may be pending confirmation, or a different owner is already established.
+      setProfile(refreshed as LiveProfile | null);
+      return;
     }
     setProfile(data as LiveProfile | null);
   }, []);
