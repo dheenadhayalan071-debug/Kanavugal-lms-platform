@@ -33,8 +33,9 @@ The seeded identities use the shared passphrase `kanavugal2026`; these are synth
 - The Supabase project is configured for invite/approved accounts: public signups are disabled, email confirmation is required, and the initial redirect points to the Vercel production alias.
 - `supabase/migrations/202611240001_initial_lms.sql` defines profiles, branches, batches, courses/modules, enrollments/progress, questions with isolated answer keys, exams/submissions, announcements, live classes, fees, audit events, database role helpers, and row-level security policies.
 - New Auth users receive a `PENDING` profile as a `STUDENT`; user metadata cannot set a role. Only an already-approved administrator can use the access-management RPC to assign non-admin roles. A one-time database bootstrap can promote only the explicitly approved, email-confirmed owner address, and only while no approved LMS admin exists.
-- Production builds compile the sign-in-only shell and replace the demo fixture module with empty lists. They do not ship demo account emails, passphrase, or seeded student records. The live shell currently hides LMS records rather than rendering fake courses, grades, fee details, or student data.
-- The remaining work is to replace the local state operations with database-backed, RLS-checked repositories, build staff invite/approval UI and password onboarding, and complete SMTP setup.
+- Production builds compile a live authentication/access shell and replace the demo fixture module with empty lists. They do not ship demo account emails, passphrase, or seeded student records. The live shell currently hides LMS records rather than rendering fake courses, grades, fee details, or student data.
+- `/auth/accept`, `/auth/reset-password`, and `/auth/forgot-password` implement invite password setup and recovery. `/admin` provides invitation, account approval/role assignment, and student batch enrolment. The `admin-invite-user` Supabase Edge Function verifies the caller's confirmed Auth session and approved ADMIN profile before using its server-only service key to invite; the key is never sent to Vercel/browser code.
+- The email provider still needs verified SMTP configuration. Full invite delivery and RLS workflows require end-to-end checks with the first approved admin and synthetic test accounts.
 
 ## Commands
 
@@ -49,7 +50,7 @@ npm run check      # typecheck + tests
 ## Remaining launch work
 
 1. Wire all LMS reads/writes to the database; remove browser persistence as a source of authority and add integration tests for each role and RLS boundary.
-2. Implement safe staff invitations and initial administrator bootstrap; finish invite acceptance, password setup/reset, and email delivery using a verified SMTP provider.
+2. Configure verified SMTP delivery; complete end-to-end invitation acceptance, password recovery, admin approvals, and enrolment tests with authorized synthetic accounts.
 3. Reconcile the remaining product features with database-backed authorization (including attendance, file storage, fees/payments, and meeting links); upload content only to private, access-controlled storage.
 4. Add environment variables to the appropriate Vercel environments, validate preview and production builds, configure final domain redirects, and deploy only after the migration is reviewed and CI/security checks pass.
 5. Confirm approved staff/student/batch rosters and role assignments before creating real identities or importing personal data. Add monitoring, backups, privacy/retention controls, and a security review.

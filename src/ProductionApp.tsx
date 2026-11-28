@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowRight, GraduationCap, Lock, Mail, ShieldCheck } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowRight, GraduationCap, Lock, Mail, ShieldCheck, Users } from 'lucide-react';
+import type { Session } from '@supabase/supabase-js';
 import { supabase, isLiveBackendConfigured } from './lib/supabase';
+import { normalizeEmail, validateInviteDraft, validatePasswordPair } from './lib/authWorkflow';
 import { ApprovalStatus, Role } from './types/prisma';
 
 interface LiveProfile {
@@ -9,181 +11,333 @@ interface LiveProfile {
   full_name: string | null;
   role: string;
   status: string;
+  branch_id?: string | null;
+  class_level?: string | null;
+  academic_track?: string | null;
+  created_at?: string;
 }
+interface Branch { id: string; name: string; code: string }
+interface Batch { id: string; name: string; code: string; branch_id: string }
+interface Enrollment { student_id: string; batch_id: string; is_active: boolean }
 
 const roleValues = new Set<string>(Object.values(Role));
 const INITIAL_ADMIN_EMAIL = 'dheenadhayalan071@gmail.com';
+const ASSIGNABLE_ROLES = [Role.STUDENT, Role.TEACHER, Role.PARENT] as const;
+const ACCOUNT_STATUSES = ['PENDING', 'APPROVED', 'SUSPENDED'] as const;
+const APP_CLASS = 'min-h-screen bg-[#0A0B0E] text-[#F3F4F6]';
+const PANEL_CLASS = 'w-full rounded-xl border border-[#232734] bg-[#13161F] p-6';
+const INPUT_CLASS = 'w-full rounded-md border border-[#303544] bg-[#0A0B0E] px-3 py-2 text-sm text-[#F3F4F6] focus:border-[#DCC09A] focus:outline-none disabled:opacity-50';
+const BUTTON_CLASS = 'inline-flex items-center justify-center gap-2 rounded-md bg-brand-champagne px-4 py-2 text-sm font-semibold text-[#0A0B0E] hover:bg-[#F1C48F] disabled:cursor-not-allowed disabled:opacity-50';
 
 function getProfileStatus(status: string): ApprovalStatus {
   if (status === 'APPROVED') return ApprovalStatus.APPROVED;
   if (status === 'PENDING') return ApprovalStatus.PENDING_APPROVAL;
   return ApprovalStatus.REJECTED;
 }
+function navigate(path: string) {
+  window.history.pushState({}, '', path);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+function AppFrame({ children }: { children: React.ReactNode }) {
+  return <main className={`${APP_CLASS} px-4 py-8`}><div className="mx-auto w-full max-w-6xl">{children}</div></main>;
+}
+function Notice({ children, kind = 'error' }: { children: React.ReactNode; kind?: 'error' | 'success' | 'info' }) {
+  const colors = kind === 'success' ? 'border-emerald-700/50 bg-emerald-950/30 text-emerald-200' : kind === 'info' ? 'border-sky-700/50 bg-sky-950/30 text-sky-200' : 'border-red-700/50 bg-red-950/30 text-red-200';
+  return <p role={kind === 'error' ? 'alert' : 'status'} className={`rounded-md border p-3 text-sm leading-5 ${colors}`}>{children}</p>;
+}
 
 export default function ProductionApp() {
+  const [path, setPath] = useState(() => window.location.pathname);
+  const [session, setSession] = useState<Session | null>(null);
+  const [profile, setProfile] = useState<LiveProfile | null>(null);
+  const [loading, setLoading] = useState(isLiveBackendConfigured);
+  const [authError, setAuthError] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(isLiveBackendConfigured);
   const [submitting, setSubmitting] = useState(false);
-  const [profile, setProfile] = useState<LiveProfile | null>(null);
 
   useEffect(() => {
-    const client = supabase;
-    if (!client) {
-      setLoading(false);
-      return;
-    }
-    let active = true;
-    const loadProfile = async (userId: string | null) => {
-      if (!active) return;
-      setLoading(true);
-      if (!userId) {
-        setProfile(null);
-        setLoading(false);
+    const updatePath = () => setPath(window.location.pathname);
+    window.addEventListener('popstate', updatePath);
+    return () => window.removeEventListener('popstate', updatePath);
+  }, []);
+
+  const loadProfile = useCallback(async (userId: string | null) => {
+    if (!supabase || !userId) { setProfile(null); return; }
+    const { data, error } = await supabase.from('profiles')
+      .select('id,email,full_name,role,status,branch_id,class_level,academic_track,created_at')
+      .eq('id', userId).maybeSingle();
+    if (error) throw error;
+    if (data?.status === 'PENDING' && data.email.toLowerCase() === INITIAL_ADMIN_EMAIL) {
+      const { error: bootstrapError } = await supabase.rpc('bootstrap_initial_admin');
+      if (!bootstrapError) {
+        const { data: bootstrapped, error: refreshError } = await supabase.from('profiles')
+          .select('id,email,full_name,role,status,branch_id,class_level,academic_track,created_at')
+          .eq('id', userId).maybeSingle();
+        if (refreshError) throw refreshError;
+        setProfile(bootstrapped as LiveProfile | null);
         return;
       }
-      const { data, error: profileError } = await client
-        .from('profiles')
-        .select('id,email,full_name,role,status')
-        .eq('id', userId)
-        .maybeSingle();
-      if (!active) return;
-      if (profileError) {
-        console.error('Unable to load the signed-in profile.', profileError);
-        setError('We could not load your academy access profile. Please try again later.');
-        setProfile(null);
-      } else if (data?.status === 'PENDING' && data.email.toLowerCase() === INITIAL_ADMIN_EMAIL) {
-        const { error: bootstrapError } = await client.rpc('bootstrap_initial_admin');
-        if (!bootstrapError) {
-          const { data: bootstrappedProfile, error: refreshError } = await client
-            .from('profiles')
-            .select('id,email,full_name,role,status')
-            .eq('id', userId)
-            .maybeSingle();
-          if (!refreshError && active) setProfile(bootstrappedProfile as LiveProfile | null);
-          else if (refreshError) console.error('Unable to refresh the owner profile.', refreshError);
-        } else {
-          // A not-yet-confirmed invite or an existing admin both safely leave the account pending.
-          setProfile(data as LiveProfile);
-        }
-      } else {
-        setProfile(data as LiveProfile | null);
-      }
-      setLoading(false);
-    };
-
-    void client.auth.getSession().then(({ data, error: sessionError }) => {
-      if (sessionError) throw sessionError;
-      return loadProfile(data.session?.user.id ?? null);
-    }).catch((sessionError) => {
-      console.error('Unable to restore the secure session.', sessionError);
-      if (active) {
-        setProfile(null);
-        setLoading(false);
-      }
-    });
-    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
-      void Promise.resolve().then(() => loadProfile(session?.user.id ?? null));
-    });
-    return () => {
-      active = false;
-      subscription.unsubscribe();
-    };
+    }
+    setProfile(data as LiveProfile | null);
   }, []);
+
+  useEffect(() => {
+    if (!supabase) { setLoading(false); return; }
+    let active = true;
+    const refresh = async (nextSession: Session | null) => {
+      setSession(nextSession);
+      try {
+        await loadProfile(nextSession?.user.id ?? null);
+        if (active) setAuthError('');
+      } catch (error) {
+        console.error('Unable to load the signed-in profile.', error);
+        if (active) { setProfile(null); setAuthError('We could not load your academy profile. Please try again.'); }
+      } finally { if (active) setLoading(false); }
+    };
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (error) throw error;
+      return refresh(data.session);
+    }).catch((error) => {
+      console.error('Unable to restore the secure session.', error);
+      if (active) { setSession(null); setProfile(null); setLoading(false); }
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      void Promise.resolve().then(() => refresh(nextSession));
+    });
+    return () => { active = false; subscription.unsubscribe(); };
+  }, [loadProfile]);
 
   const signIn = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!supabase) return;
-    setError('');
-    setSubmitting(true);
+    setAuthError(''); setSubmitting(true);
     try {
-      const { data, error: authError } = await supabase.auth.signInWithPassword({
-        email: email.trim().toLowerCase(),
-        password,
-      });
-      if (authError || !data.user) {
-        setError('Sign-in failed. Check your email and password, and confirm your account was invited.');
-        return;
-      }
-      const { data: account, error: accountError } = await supabase
-        .from('profiles')
-        .select('id,email,full_name,role,status')
-        .eq('id', data.user.id)
-        .maybeSingle();
-      if (accountError || !account) {
-        await supabase.auth.signOut();
-        setError('This account has no academy profile yet. Contact the administrator.');
-        return;
-      }
-      setProfile(account as LiveProfile);
-    } catch (signInError) {
-      console.error('Secure sign-in failed.', signInError);
-      setError('Secure sign-in is temporarily unavailable. Please try again.');
-    } finally {
-      setSubmitting(false);
-    }
+      const { error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
+      if (error) setAuthError('Sign-in failed. Check your email and password, and confirm you have an academy invitation.');
+    } catch (error) {
+      console.error('Secure sign-in failed.', error);
+      setAuthError('Secure sign-in is temporarily unavailable. Please try again.');
+    } finally { setSubmitting(false); }
   };
-
   const signOut = async () => {
     if (supabase) await supabase.auth.signOut();
-    setProfile(null);
-    setPassword('');
+    setPassword(''); setProfile(null); navigate('/login');
   };
 
-  if (loading) {
-    return <main className="min-h-screen bg-[#0A0B0E] text-[#9CA3AF] flex items-center justify-center font-mono text-xs">Checking secure session…</main>;
-  }
+  if (!isLiveBackendConfigured) return <AppFrame><section className={`${PANEL_CLASS} mx-auto max-w-xl`}><h1 className="text-2xl font-bold">Secure sign-in is not configured</h1><p className="mt-3 text-sm text-[#9CA3AF]">This production build does not include demo accounts. Configure the approved Supabase public URL and key for this deployment.</p></section></AppFrame>;
+  if (loading) return <main className={`${APP_CLASS} flex items-center justify-center font-mono text-xs text-[#9CA3AF]`}>Checking secure session…</main>;
 
-  if (profile) {
+  if (path === '/auth/accept') return <PasswordActionPage mode="accept" session={session} onDone={() => navigate('/')} />;
+  if (path === '/auth/reset-password') return <PasswordActionPage mode="reset" session={session} onDone={() => void signOut()} />;
+  if (path === '/auth/forgot-password') return <ForgotPasswordPage initialEmail={email} onBack={() => navigate('/login')} />;
+
+  if (session && profile) {
     const approved = getProfileStatus(profile.status) === ApprovalStatus.APPROVED;
     const role = roleValues.has(profile.role) ? profile.role : 'STUDENT';
-    return (
-      <main className="min-h-screen bg-[#0A0B0E] text-[#F3F4F6] flex items-center justify-center p-6">
-        <section className="max-w-xl rounded-xl border border-[#232734] bg-[#13161F] p-8">
-          <p className="text-xs font-mono uppercase tracking-widest text-brand-champagne">{approved ? 'Secure account connected' : 'Account awaiting approval'}</p>
-          <h1 className="mt-3 text-2xl font-bold">{approved ? `Welcome, ${profile.full_name || profile.email}` : 'Your account is pending'}</h1>
-          <p className="mt-3 text-sm leading-6 text-[#9CA3AF]">{approved
-            ? `Your ${role.toLowerCase()} identity is authenticated. LMS records remain hidden until the database-backed learning and administration workflows are complete.`
-            : 'Your sign-in is verified, but an academy administrator must approve and assign your access before you can enter the LMS.'}</p>
-          <button className="mt-6 rounded-md border border-[#3A3E4B] px-4 py-2 text-sm" onClick={() => void signOut()}>Sign out</button>
-        </section>
-      </main>
-    );
+    if (path === '/admin') {
+      if (profile.role !== Role.ADMIN || !approved) return <AppFrame><section className={`${PANEL_CLASS} mx-auto max-w-xl`}><h1 className="text-2xl font-bold">Administrator access required</h1><p className="mt-3 text-sm text-[#9CA3AF]">Only an approved LMS administrator can manage invitations, approvals, roles, and enrolments.</p><button className={`${BUTTON_CLASS} mt-5`} onClick={() => navigate('/')}>Return</button></section></AppFrame>;
+      return <AdminConsole profile={profile} onSignOut={() => void signOut()} />;
+    }
+    return <AppFrame><section className={`${PANEL_CLASS} mx-auto max-w-2xl`}>
+      <p className="text-xs font-mono uppercase tracking-widest text-brand-champagne">{approved ? 'Secure account connected' : 'Account awaiting approval'}</p>
+      <h1 className="mt-3 text-2xl font-bold">{approved ? `Welcome, ${profile.full_name || profile.email}` : 'Your account is pending'}</h1>
+      <p className="mt-3 text-sm leading-6 text-[#9CA3AF]">{approved
+        ? `Your ${role.toLowerCase()} account is verified. LMS learning and administration features are being connected to the live database.`
+        : 'Your email is verified. An academy administrator must approve your account and assign your access before you can enter the LMS.'}</p>
+      <div className="mt-6 flex flex-wrap gap-3">{approved && profile.role === Role.ADMIN && <button className={BUTTON_CLASS} onClick={() => navigate('/admin')}><Users className="h-4 w-4" />Manage academy access</button>}<button className="rounded-md border border-[#3A3E4B] px-4 py-2 text-sm" onClick={() => void signOut()}>Sign out</button></div>
+    </section></AppFrame>;
   }
 
-  return (
-    <main className="min-h-[100dvh] flex flex-col justify-center items-center bg-[#0A0B0E] text-[#F3F4F6] px-4 py-6">
-      <section className="w-full max-w-md rounded-lg border border-[#232734] bg-[#13161F] p-6 shadow-2xl md:p-8">
-        <div className="mb-2 inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-brand-champagne">
-          <ShieldCheck className="h-4 w-4" />
-          <span>{isLiveBackendConfigured ? 'Secure account sign-in' : 'Sign-in not configured'}</span>
-        </div>
-        <h1 className="text-2xl font-bold tracking-tight md:text-3xl">Sign in to Kanavugal Academy</h1>
-        <p className="mt-2 text-sm leading-6 text-[#9CA3AF]">Use the email and password for your administrator-approved academy account. Public registration is disabled.</p>
-        {!isLiveBackendConfigured && <p className="mt-5 rounded-md border border-amber-700/40 bg-amber-950/20 p-3 text-xs leading-5 text-amber-200" role="status">Secure sign-in is not configured on this deployment. No demo accounts or demo records are shipped in production.</p>}
-        <form onSubmit={(event) => void signIn(event)} className="mt-6 space-y-4">
-          <label className="block space-y-2 text-xs font-bold uppercase tracking-wider text-[#9CA3AF]" htmlFor="live-email">
-            Academy email
-            <span className="relative block">
-              <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9CA3AF]" />
-              <input id="live-email" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} disabled={!isLiveBackendConfigured} className="w-full rounded-md border border-[#232734] bg-[#0A0B0E] py-2.5 pl-9 pr-3.5 text-sm font-normal normal-case tracking-normal text-[#F3F4F6] focus:border-brand-champagne focus:outline-none disabled:opacity-50" />
-            </span>
-          </label>
-          <label className="block space-y-2 text-xs font-bold uppercase tracking-wider text-[#9CA3AF]" htmlFor="live-password">
-            Password
-            <span className="relative block">
-              <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9CA3AF]" />
-              <input id="live-password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} disabled={!isLiveBackendConfigured} className="w-full rounded-md border border-[#232734] bg-[#0A0B0E] py-2.5 pl-9 pr-3.5 text-sm font-normal normal-case tracking-normal text-[#F3F4F6] focus:border-brand-champagne focus:outline-none disabled:opacity-50" />
-            </span>
-          </label>
-          {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
-          <button type="submit" disabled={!isLiveBackendConfigured || submitting} className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-brand-champagne py-2.5 text-sm font-semibold text-[#0A0B0E] transition-colors hover:bg-[#F1C48F] disabled:cursor-not-allowed disabled:opacity-50">
-            <span>{submitting ? 'Signing in…' : 'Sign in'}</span><ArrowRight className="h-4 w-4" />
-          </button>
+  return <main className={`${APP_CLASS} flex flex-col items-center justify-center px-4 py-8`}>
+    <section className={`${PANEL_CLASS} max-w-md shadow-2xl`}>
+      <div className="mb-2 inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-brand-champagne"><ShieldCheck className="h-4 w-4" />Secure account sign-in</div>
+      <h1 className="text-2xl font-bold tracking-tight md:text-3xl">Sign in to Kanavugal Academy</h1>
+      <p className="mt-2 text-sm leading-6 text-[#9CA3AF]">Use the email and password for your administrator-invited academy account. Public registration is disabled.</p>
+      {authError && <div className="mt-4"><Notice>{authError}</Notice></div>}
+      <form onSubmit={(event) => void signIn(event)} className="mt-6 space-y-4">
+        <label className="block space-y-2 text-xs font-bold uppercase tracking-wider text-[#9CA3AF]">Academy email<span className="relative block"><Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2"/><input className={`${INPUT_CLASS} pl-9`} type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} /></span></label>
+        <label className="block space-y-2 text-xs font-bold uppercase tracking-wider text-[#9CA3AF]">Password<span className="relative block"><Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2"/><input className={`${INPUT_CLASS} pl-9`} type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></span></label>
+        <button type="submit" disabled={submitting} className={`${BUTTON_CLASS} w-full`}>{submitting ? 'Signing in…' : 'Sign in'}<ArrowRight className="h-4 w-4" /></button>
+      </form>
+      <button className="mt-4 text-sm text-[#DCC09A] underline underline-offset-4" onClick={() => navigate('/auth/forgot-password')}>Forgot your password?</button>
+    </section>
+    <footer className="mt-4 inline-flex items-center gap-2 text-xs text-[#9CA3AF]"><GraduationCap className="h-4 w-4 text-brand-champagne"/>Kanavugal Academy · NEET · JEE · Classes 6–12</footer>
+  </main>;
+}
+
+function PasswordActionPage({ mode, session, onDone }: { mode: 'accept' | 'reset'; session: Session | null; onDone: () => void }) {
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault(); setError(''); setMessage('');
+    const validationError = validatePasswordPair(password, confirm);
+    if (validationError) { setError(validationError); return; }
+    if (!supabase || !session) { setError('This secure link is missing or expired. Request a new invitation or password reset.'); return; }
+    setBusy(true);
+    const { error: updateError } = await supabase.auth.updateUser({ password });
+    setBusy(false);
+    if (updateError) setError('We could not save that password. The link may have expired; request a new one and try again.');
+    else { setSaved(true); setMessage(mode === 'accept' ? 'Your invitation is accepted and your password is set.' : 'Your password has been updated.'); }
+  };
+  return <AppFrame><section className={`${PANEL_CLASS} mx-auto max-w-md`}>
+    <p className="text-xs font-mono uppercase tracking-widest text-brand-champagne">{mode === 'accept' ? 'Accept academy invitation' : 'Password reset'}</p>
+    <h1 className="mt-3 text-2xl font-bold">{mode === 'accept' ? 'Create your password' : 'Choose a new password'}</h1>
+    <p className="mt-2 text-sm text-[#9CA3AF]">{session ? `Signed in as ${session.user.email ?? 'your invited account'}.` : 'Open this page from the latest email link. Links are single-use and expire.'}</p>
+    {error && <div className="mt-4"><Notice>{error}</Notice></div>}{message && <div className="mt-4"><Notice kind="success">{message}</Notice></div>}
+    {!saved && <form onSubmit={(event) => void submit(event)} className="mt-5 space-y-4">
+      <label className="block space-y-2 text-sm">New password<input className={INPUT_CLASS} type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+      <label className="block space-y-2 text-sm">Confirm password<input className={INPUT_CLASS} type="password" autoComplete="new-password" minLength={8} required value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label>
+      <button className={BUTTON_CLASS} disabled={busy || !session}>{busy ? 'Saving…' : 'Save password'}</button>
+    </form>}
+    {saved && <button className={`${BUTTON_CLASS} mt-5`} onClick={onDone}>{mode === 'accept' ? 'Continue to your account' : 'Return to sign in'}</button>}
+    {!session && <button className="mt-5 block text-sm text-[#DCC09A] underline" onClick={() => navigate('/login')}>Back to sign in</button>}
+  </section></AppFrame>;
+}
+
+function ForgotPasswordPage({ initialEmail, onBack }: { initialEmail: string; onBack: () => void }) {
+  const [email, setEmail] = useState(initialEmail);
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault(); if (!supabase) return;
+    setBusy(true); setError('');
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: `${window.location.origin}/auth/reset-password` });
+    setBusy(false);
+    if (resetError) setError('We could not send a reset email right now. Check email delivery settings or try again later.');
+    else setSent(true);
+  };
+  return <AppFrame><section className={`${PANEL_CLASS} mx-auto max-w-md`}><h1 className="text-2xl font-bold">Reset your password</h1><p className="mt-2 text-sm text-[#9CA3AF]">Enter the address on your invited academy account. If it can receive a reset, an email will arrive shortly.</p>
+    {error && <div className="mt-4"><Notice>{error}</Notice></div>}{sent ? <div className="mt-4"><Notice kind="success">If this account is eligible, a password-reset link has been sent. Check your inbox and spam folder.</Notice></div> : <form onSubmit={(event) => void submit(event)} className="mt-5 space-y-4"><label className="block space-y-2 text-sm">Academy email<input className={INPUT_CLASS} type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label><button className={BUTTON_CLASS} disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</button></form>}
+    <button className="mt-5 block text-sm text-[#DCC09A] underline" onClick={onBack}>Back to sign in</button></section></AppFrame>;
+}
+
+function AdminConsole({ profile, onSignOut }: { profile: LiveProfile; onSignOut: () => void }) {
+  const [users, setUsers] = useState<LiveProfile[]>([]);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [batches, setBatches] = useState<Batch[]>([]);
+  const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [form, setForm] = useState({ full_name: '', email: '', role: Role.STUDENT as string, branch_id: '', class_level: '', academic_track: '' });
+  const [selectedBatches, setSelectedBatches] = useState<Record<string, string>>({});
+  const [changes, setChanges] = useState<Record<string, Partial<LiveProfile>>>({});
+
+  const refresh = useCallback(async () => {
+    if (!supabase) return;
+    setLoading(true); setError('');
+    const [userResult, branchResult, batchResult, enrollmentResult] = await Promise.all([
+      supabase.from('profiles').select('id,email,full_name,role,status,branch_id,class_level,academic_track,created_at').order('created_at', { ascending: false }),
+      supabase.from('branches').select('id,name,code').order('name'),
+      supabase.from('batches').select('id,name,code,branch_id').order('name'),
+      supabase.from('batch_enrollments').select('student_id,batch_id,is_active'),
+    ]);
+    const failed = userResult.error ?? branchResult.error ?? batchResult.error ?? enrollmentResult.error;
+    if (failed) setError('Could not load academy access data. Confirm the admin account and database policies.');
+    else {
+      setUsers((userResult.data ?? []) as LiveProfile[]);
+      setBranches((branchResult.data ?? []) as Branch[]);
+      setBatches((batchResult.data ?? []) as Batch[]);
+      setEnrollments((enrollmentResult.data ?? []) as Enrollment[]);
+    }
+    setLoading(false);
+  }, []);
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const sendInvite = async (event: React.FormEvent) => {
+    event.preventDefault(); if (!supabase) return;
+    const validationError = validateInviteDraft(form);
+    if (validationError) { setError(validationError); return; }
+    setBusy(true); setError(''); setSuccess('');
+    const { data, error: inviteError } = await supabase.functions.invoke('admin-invite-user', {
+      body: { ...form, email: normalizeEmail(form.email) },
+    });
+    setBusy(false);
+    if (inviteError || data?.error) {
+      console.error('Invitation request failed.', inviteError ?? data?.error);
+      setError(data?.message || 'Invitation could not be sent. Check that the invitation function and SMTP delivery are configured.');
+      return;
+    }
+    setSuccess(`Invitation sent to ${form.email.trim()}. Their account will stay pending until an administrator approves it.`);
+    setForm({ full_name: '', email: '', role: Role.STUDENT, branch_id: '', class_level: '', academic_track: '' });
+    await refresh();
+  };
+
+  const updateAccess = async (user: LiveProfile) => {
+    if (!supabase) return;
+    const next = { ...user, ...changes[user.id] };
+    if (next.role === Role.ADMIN && user.id !== profile.id) { setError('This screen cannot grant administrator access to another account.'); return; }
+    setBusy(true); setError(''); setSuccess('');
+    const { error: updateError } = await supabase.rpc('admin_set_user_access', {
+      target_user_id: user.id,
+      next_role: next.role,
+      next_status: next.status,
+      next_branch_id: next.branch_id || null,
+      next_class_level: next.class_level || null,
+      next_academic_track: next.academic_track || null,
+    });
+    setBusy(false);
+    if (updateError) { setError('Access update failed. Only approved administrators can update roles and status.'); return; }
+    setChanges((state) => { const copy = { ...state }; delete copy[user.id]; return copy; });
+    setSuccess(`Access updated for ${user.email}.`); await refresh();
+  };
+
+  const enrollStudent = async (user: LiveProfile) => {
+    if (!supabase) return;
+    const batchId = selectedBatches[user.id];
+    if (!batchId) { setError('Choose a batch before enrolling this student.'); return; }
+    setBusy(true); setError(''); setSuccess('');
+    const { error: enrollError } = await supabase.from('batch_enrollments').upsert(
+      { student_id: user.id, batch_id: batchId, is_active: true },
+      { onConflict: 'student_id,batch_id' },
+    );
+    setBusy(false);
+    if (enrollError) { setError('Batch enrolment failed. Approve the account and check the selected batch.'); return; }
+    setSuccess(`${user.full_name || user.email} is enrolled in ${batches.find((batch) => batch.id === batchId)?.name ?? 'the selected batch'}.`);
+    await refresh();
+  };
+
+  const students = useMemo(() => users.filter((user) => user.role === Role.STUDENT), [users]);
+  return <AppFrame>
+    <header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><p className="text-xs font-mono uppercase tracking-widest text-brand-champagne">Academy administration</p><h1 className="mt-2 text-3xl font-bold">Invites, approvals & enrolments</h1><p className="mt-2 text-sm text-[#9CA3AF]">Signed in as {profile.email}. Admin access is enforced again by Supabase RLS and RPC permissions.</p></div><button className="rounded-md border border-[#3A3E4B] px-4 py-2 text-sm" onClick={onSignOut}>Sign out</button></header>
+    {error && <div className="mb-4"><Notice>{error}</Notice></div>}{success && <div className="mb-4"><Notice kind="success">{success}</Notice></div>}
+    <div className="grid gap-6 lg:grid-cols-[minmax(280px,0.8fr)_minmax(0,1.4fr)]">
+      <section className={PANEL_CLASS}><h2 className="text-xl font-semibold">Invite a person</h2><p className="mt-1 text-sm text-[#9CA3AF]">Sends a secure, single-use Supabase invitation. New access starts pending.</p>
+        <form onSubmit={(event) => void sendInvite(event)} className="mt-5 space-y-3">
+          <label className="block space-y-1 text-sm">Full name<input className={INPUT_CLASS} required maxLength={120} value={form.full_name} onChange={(event) => setForm({ ...form, full_name: event.target.value })}/></label>
+          <label className="block space-y-1 text-sm">Email<input className={INPUT_CLASS} type="email" required value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })}/></label>
+          <label className="block space-y-1 text-sm">Requested role<select className={INPUT_CLASS} value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}>{ASSIGNABLE_ROLES.map((role) => <option key={role} value={role}>{role}</option>)}</select></label>
+          <label className="block space-y-1 text-sm">Branch<select className={INPUT_CLASS} value={form.branch_id} onChange={(event) => setForm({ ...form, branch_id: event.target.value })}><option value="">No branch assigned</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name} ({branch.code})</option>)}</select></label>
+          {form.role === Role.STUDENT && <><label className="block space-y-1 text-sm">Class<input className={INPUT_CLASS} maxLength={40} placeholder="e.g. Class 12" value={form.class_level} onChange={(event) => setForm({ ...form, class_level: event.target.value })}/></label><label className="block space-y-1 text-sm">Academic track<input className={INPUT_CLASS} maxLength={80} placeholder="e.g. NEET / JEE" value={form.academic_track} onChange={(event) => setForm({ ...form, academic_track: event.target.value })}/></label></>}
+          <button className={`${BUTTON_CLASS} w-full`} disabled={busy}>{busy ? 'Working…' : 'Send invitation'}<ArrowRight className="h-4 w-4"/></button>
         </form>
       </section>
-      <footer className="mt-4 inline-flex items-center gap-2 text-xs text-[#9CA3AF]"><GraduationCap className="h-4 w-4 text-brand-champagne" />Kanavugal Academy · NEET · JEE · Classes 6–12</footer>
-    </main>
-  );
+      <section className={PANEL_CLASS}><div className="flex items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Accounts ({users.length})</h2><p className="mt-1 text-sm text-[#9CA3AF]">Approve only verified people; administrator role grants are intentionally excluded.</p></div><button className="rounded-md border border-[#3A3E4B] px-3 py-2 text-sm" onClick={() => void refresh()} disabled={loading}>Refresh</button></div>
+        {loading ? <p className="mt-5 text-sm text-[#9CA3AF]">Loading accounts…</p> : users.length === 0 ? <p className="mt-5 text-sm text-[#9CA3AF]">No invited profiles yet.</p> : <div className="mt-5 space-y-4">{users.map((user) => {
+          const draft = { ...user, ...changes[user.id] };
+          const userBatches = enrollments.filter((item) => item.student_id === user.id && item.is_active).map((item) => batches.find((batch) => batch.id === item.batch_id)?.name ?? 'Assigned batch');
+          return <article key={user.id} className="rounded-lg border border-[#2A2E39] p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-semibold">{user.full_name || 'Name not set'}</h3><p className="text-sm text-[#9CA3AF]">{user.email}</p></div><span className="rounded-full border border-[#3A3E4B] px-2 py-1 text-xs">{user.status}</span></div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-xs text-[#9CA3AF]">Role<select className={INPUT_CLASS} value={draft.role} disabled={user.id === profile.id} onChange={(event) => setChanges({ ...changes, [user.id]: { ...changes[user.id], role: event.target.value } })}>{ASSIGNABLE_ROLES.map((role) => <option key={role} value={role}>{role}</option>)}{user.role === Role.ADMIN && <option value={Role.ADMIN}>ADMIN (owner)</option>}</select></label>
+              <label className="space-y-1 text-xs text-[#9CA3AF]">Account status<select className={INPUT_CLASS} value={draft.status} onChange={(event) => setChanges({ ...changes, [user.id]: { ...changes[user.id], status: event.target.value } })}>{ACCOUNT_STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}</select></label>
+              <label className="space-y-1 text-xs text-[#9CA3AF]">Branch<select className={INPUT_CLASS} value={draft.branch_id ?? ''} onChange={(event) => setChanges({ ...changes, [user.id]: { ...changes[user.id], branch_id: event.target.value } })}><option value="">No branch</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
+              <label className="space-y-1 text-xs text-[#9CA3AF]">Class<input className={INPUT_CLASS} value={draft.class_level ?? ''} onChange={(event) => setChanges({ ...changes, [user.id]: { ...changes[user.id], class_level: event.target.value } })}/></label>
+              <label className="space-y-1 text-xs text-[#9CA3AF]">Academic track<input className={INPUT_CLASS} value={draft.academic_track ?? ''} onChange={(event) => setChanges({ ...changes, [user.id]: { ...changes[user.id], academic_track: event.target.value } })}/></label>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2"><button className="rounded-md border border-[#DCC09A] px-3 py-2 text-sm text-[#DCC09A] disabled:opacity-50" disabled={busy || user.id === profile.id} onClick={() => void updateAccess(user)}>Save access</button>
+              {user.role === Role.STUDENT && <><select aria-label={`Batch for ${user.email}`} className={`${INPUT_CLASS} max-w-xs`} value={selectedBatches[user.id] ?? ''} onChange={(event) => setSelectedBatches({ ...selectedBatches, [user.id]: event.target.value })}><option value="">Choose batch to enrol…</option>{batches.filter((batch) => !draft.branch_id || batch.branch_id === draft.branch_id).map((batch) => <option key={batch.id} value={batch.id}>{batch.name} ({batch.code})</option>)}</select><button className="rounded-md border border-[#3A3E4B] px-3 py-2 text-sm disabled:opacity-50" disabled={busy || draft.status !== 'APPROVED'} onClick={() => void enrollStudent(user)}>Enrol</button></>}</div>
+            {userBatches.length > 0 && <p className="mt-2 text-xs text-[#9CA3AF]">Active batch enrolments: {userBatches.join(', ')}</p>}
+          </article>;
+        })}</div>}
+      </section>
+    </div>
+    <p className="mt-5 text-xs leading-5 text-[#838897]">Initial owner bootstrap is restricted to the confirmed owner identity. This console cannot promote additional administrators. Enrolment records are protected by database policies; production LMS screens are still being migrated.</p>
+  </AppFrame>;
 }

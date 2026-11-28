@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "npm run typecheck",
-    "test": "tsx --test src/lib/lmsLogic.test.ts",
+    "test": "tsx --test src/lib/*.test.ts",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm test"
   },
