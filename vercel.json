@@ -1,0 +1,15 @@
+{
+  "rewrites": [
+    { "source": "/admin", "destination": "/" },
+    { "source": "/learning", "destination": "/" },
+    { "source": "/content", "destination": "/" },
+    { "source": "/exams", "destination": "/" },
+    { "source": "/schedule", "destination": "/" },
+    { "source": "/attendance", "destination": "/" },
+    { "source": "/announcements", "destination": "/" },
+    { "source": "/setup", "destination": "/" },
+    { "source": "/auth/accept", "destination": "/" },
+    { "source": "/auth/forgot-password", "destination": "/" },
+    { "source": "/auth/reset-password", "destination": "/" }
+  ]
+}
