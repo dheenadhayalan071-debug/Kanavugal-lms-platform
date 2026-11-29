@@ -10,7 +10,7 @@ This is the launch checklist and product map. **Do not load real student, exam, 
 - **Schedule** — role-authorized live classes, links and recordings.
 - **Attendance** — teacher takes attendance; students/guardians see only related records.
 - **Notices** — branch/role-targeted announcements.
-- **Admin** — account invites/approvals, branches/batches, course assignments, guardian links, audit history.
+- **Admin** — guided setup checklist, account invites/approvals, branches/batches, course assignments, guardian links, audit history.
 - **Account** — profile, password recovery, sign out.
 
 Menu items are filtered by role for ease of use; **Postgres RLS remains the authority** and must reject every unauthorized read/write regardless of UI.
@@ -74,4 +74,4 @@ Do not send secrets in chat. Configure SMTP inside Supabase. Before real onboard
 - Implemented in this build: role-filtered navigation; course/lesson authoring and enrolled learning progress; atomic multi-question MCQ/descriptive exam setup, student attempts, server-side objective grading, descriptive grading queue and result release; batch attendance, class schedules, branch/batch setup, branch notices, guardian links/child lookup, batch enrolment, invite-only auth and admin access.
 - Security additions applied to the approved Supabase project: attendance RLS; objective marks hidden from direct `exam_submissions` reads; students can only write progress for enrolled modules; result scores are returned through a release-aware RPC; staff use narrow roster, grading, and descriptive-answer RPCs; catalog reads are scoped to assignments/relationships. The `admin-invite-user` Edge Function keeps service credentials server-side. Migrations `202611240004`–`202611240009` are listed as executed in Supabase migration history.
 - Still needed: private storage bucket/upload/signing workflow; richer exam rubrics and reporting; fees/payments excluded from this release; automated multi-role RLS/browser tests; SMTP provider setup; operational, privacy, backup/restore, accessibility and support readiness.
-- The project currently has no profiles/branches/courses/exams. The new screens therefore have empty states. Do not import unapproved spreadsheets or use real learner records until the test matrix and owner sign-off are complete.
+- The project currently has no profiles/branches/courses/exams. Production stays blank until academy details are verified; the Admin setup checklist reads current records and never creates sample data. Use only synthetic records in a separate test environment. Do not import unapproved spreadsheets or use real learner records until the test matrix and owner sign-off are complete.

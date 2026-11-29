@@ -142,7 +142,7 @@ export default function ProductionApp() {
     const approved = getProfileStatus(profile.status) === ApprovalStatus.APPROVED;
     if (path === '/admin') {
       if (profile.role !== Role.ADMIN || !approved) return <AppFrame><section className={`${PANEL_CLASS} mx-auto max-w-xl`}><h1 className="text-2xl font-bold">Administrator access required</h1><p className="mt-3 text-sm text-[#9CA3AF]">Only an approved LMS administrator can manage invitations, approvals, roles, and enrolments.</p><button className={`${BUTTON_CLASS} mt-5`} onClick={() => navigate('/')}>Return</button></section></AppFrame>;
-      return <AdminConsole profile={profile} onSignOut={() => void signOut()} onWorkspace={() => navigate('/')} />;
+      return <AdminConsole profile={profile} onSignOut={() => void signOut()} onWorkspace={(nextPath = '/') => navigate(nextPath)} />;
     }
     if (!approved) return <AppFrame><section className={`${PANEL_CLASS} mx-auto max-w-2xl`}>
       <p className="text-xs font-mono uppercase tracking-widest text-brand-champagne">Account awaiting approval</p>
@@ -221,12 +221,13 @@ function ForgotPasswordPage({ initialEmail, onBack }: { initialEmail: string; on
     <button className="mt-5 block text-sm text-[#DCC09A] underline" onClick={onBack}>Back to sign in</button></section></AppFrame>;
 }
 
-function AdminConsole({ profile, onSignOut, onWorkspace }: { profile: LiveProfile; onSignOut: () => void; onWorkspace: () => void }) {
+function AdminConsole({ profile, onSignOut, onWorkspace }: { profile: LiveProfile; onSignOut: () => void; onWorkspace: (path?: string) => void }) {
   const [users, setUsers] = useState<LiveProfile[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
   const [guardianLinks, setGuardianLinks] = useState<{ id: string; parent_id: string; student_id: string; relationship: string; is_active: boolean }[]>([]);
+  const [publishedCourseCount, setPublishedCourseCount] = useState(0);
   const [guardianForm, setGuardianForm] = useState({ parent_id: '', student_id: '', relationship: 'Parent / Guardian' });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -239,14 +240,15 @@ function AdminConsole({ profile, onSignOut, onWorkspace }: { profile: LiveProfil
   const refresh = useCallback(async () => {
     if (!supabase) return;
     setLoading(true); setError('');
-    const [userResult, branchResult, batchResult, enrollmentResult, guardianResult] = await Promise.all([
+    const [userResult, branchResult, batchResult, enrollmentResult, guardianResult, courseResult] = await Promise.all([
       supabase.from('profiles').select('id,email,full_name,role,status,branch_id,class_level,academic_track,created_at').order('created_at', { ascending: false }),
       supabase.from('branches').select('id,name,code').order('name'),
       supabase.from('batches').select('id,name,code,branch_id').order('name'),
       supabase.from('batch_enrollments').select('student_id,batch_id,is_active'),
       supabase.from('parent_student_links').select('id,parent_id,student_id,relationship,is_active'),
+      supabase.from('courses').select('id,is_published'),
     ]);
-    const failed = userResult.error ?? branchResult.error ?? batchResult.error ?? enrollmentResult.error ?? guardianResult.error;
+    const failed = userResult.error ?? branchResult.error ?? batchResult.error ?? enrollmentResult.error ?? guardianResult.error ?? courseResult.error;
     if (failed) setError('Could not load academy access data. Confirm the admin account and database policies.');
     else {
       setUsers((userResult.data ?? []) as LiveProfile[]);
@@ -254,6 +256,7 @@ function AdminConsole({ profile, onSignOut, onWorkspace }: { profile: LiveProfil
       setBatches((batchResult.data ?? []) as Batch[]);
       setEnrollments((enrollmentResult.data ?? []) as Enrollment[]);
       setGuardianLinks(guardianResult.data ?? []);
+      setPublishedCourseCount((courseResult.data ?? []).filter((course) => course.is_published).length);
     }
     setLoading(false);
   }, []);
@@ -331,11 +334,24 @@ function AdminConsole({ profile, onSignOut, onWorkspace }: { profile: LiveProfil
   };
 
   const students = useMemo(() => users.filter((user) => user.role === Role.STUDENT), [users]);
+  const approvedTeachers = users.filter((user) => user.role === Role.TEACHER && user.status === 'APPROVED').length;
+  const enrolledLearners = users.filter((user) => user.role === Role.STUDENT && user.status === 'APPROVED' && enrollments.some((item) => item.student_id === user.id && item.is_active)).length;
+  const setupSteps = [
+    { title: 'Add your branch and first batch', detail: 'Use the academy’s confirmed names, codes and academic year.', complete: branches.length > 0 && batches.length > 0, action: 'Open academy setup', run: () => onWorkspace('/setup') },
+    { title: 'Invite and approve a teacher', detail: 'Use a real staff email and assign the correct role and branch.', complete: approvedTeachers > 0, action: 'Invite a teacher', run: () => { setForm((current) => ({ ...current, role: Role.TEACHER })); document.getElementById('admin-invite-person')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } },
+    { title: 'Approve and enrol a learner', detail: 'Only after the academy confirms the learner and batch placement.', complete: enrolledLearners > 0, action: 'Invite a learner', run: () => { setForm((current) => ({ ...current, role: Role.STUDENT })); document.getElementById('admin-invite-person')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } },
+    { title: 'Publish the first course', detail: 'Add approved course material in Course studio; you can keep drafts unpublished.', complete: publishedCourseCount > 0, action: 'Open Course studio', run: () => onWorkspace('/content') },
+  ];
+  const completedSetupSteps = setupSteps.filter((step) => step.complete).length;
   return <AppFrame>
-    <header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><p className="text-xs font-mono uppercase tracking-widest text-brand-champagne">Academy administration</p><h1 className="mt-2 text-3xl font-bold">Invites, approvals & enrolments</h1><p className="mt-2 text-sm text-[#9CA3AF]">Signed in as {profile.email}. Admin access is enforced again by Supabase RLS and RPC permissions.</p></div><div className="flex gap-2"><button className="rounded-md border border-[#3A3E4B] px-4 py-2 text-sm" onClick={onWorkspace}>Workspace</button><button className="rounded-md border border-[#3A3E4B] px-4 py-2 text-sm" onClick={onSignOut}>Sign out</button></div></header>
+    <header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><p className="text-xs font-mono uppercase tracking-widest text-brand-champagne">Academy administration</p><h1 className="mt-2 text-3xl font-bold">Invites, approvals & enrolments</h1><p className="mt-2 text-sm text-[#9CA3AF]">Signed in as {profile.email}. Admin access is enforced again by Supabase RLS and RPC permissions.</p></div><div className="flex gap-2"><button className="rounded-md border border-[#3A3E4B] px-4 py-2 text-sm" onClick={() => onWorkspace()}>Workspace</button><button className="rounded-md border border-[#3A3E4B] px-4 py-2 text-sm" onClick={onSignOut}>Sign out</button></div></header>
     {error && <div className="mb-4"><Notice>{error}</Notice></div>}{success && <div className="mb-4"><Notice kind="success">{success}</Notice></div>}
+    <section className={`${PANEL_CLASS} mb-6`} aria-labelledby="setup-checklist-title"><div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-xs font-mono uppercase tracking-widest text-brand-champagne">Guided setup</p><h2 id="setup-checklist-title" className="mt-1 text-xl font-semibold">Set up your academy one step at a time</h2><p className="mt-2 max-w-3xl text-sm leading-6 text-[#A7ADBB]">{loading ? 'Checking your current setup…' : `${completedSetupSteps} of ${setupSteps.length} starter steps complete.`} Add only details confirmed by the academy. You can leave any step for later—this checklist does not create sample accounts or records.</p></div><span className="rounded-full border border-[#3A3E4B] px-3 py-1 text-xs text-[#DCC09A]">Real data only when verified</span></div>
+      <ol className="mt-5 grid gap-3 xl:grid-cols-2">{setupSteps.map((step, index) => <li key={step.title} className="flex flex-col justify-between gap-3 rounded-lg border border-[#2A2E39] bg-[#0D1016] p-4 sm:flex-row sm:items-center"><div className="flex items-start gap-3"><span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs ${step.complete ? 'bg-emerald-900 text-emerald-200' : 'border border-[#414655] text-[#9CA3AF]'}`}>{step.complete ? '✓' : index + 1}</span><div><h3 className="font-medium">{step.title}</h3><p className="mt-1 text-sm leading-5 text-[#9CA3AF]">{step.detail}</p><p className={`mt-2 text-xs ${step.complete ? 'text-emerald-300' : 'text-[#DCC09A]'}`}>{step.complete ? 'Complete' : 'Not started'}</p></div></div>{!step.complete && <button className="shrink-0 rounded-md border border-[#3A3E4B] px-3 py-2 text-sm hover:border-[#DCC09A]" onClick={step.run}>{step.action}</button>}</li>)}</ol>
+      <p className="mt-4 text-xs leading-5 text-[#7F8797]">Need an example? Use a clearly labelled test environment. Do not put invented people, classes or academy content into the live workspace.</p>
+    </section>
     <div className="grid gap-6 lg:grid-cols-[minmax(280px,0.8fr)_minmax(0,1.4fr)]">
-      <section className={PANEL_CLASS}><h2 className="text-xl font-semibold">Invite a person</h2><p className="mt-1 text-sm text-[#9CA3AF]">Sends a secure, single-use Supabase invitation. New access starts pending.</p>
+      <section id="admin-invite-person" className={PANEL_CLASS}><h2 className="text-xl font-semibold">Invite a person</h2><p className="mt-1 text-sm text-[#9CA3AF]">Sends a secure, single-use Supabase invitation. New access starts pending.</p>
         <form onSubmit={(event) => void sendInvite(event)} className="mt-5 space-y-3">
           <label className="block space-y-1 text-sm">Full name<input className={INPUT_CLASS} required maxLength={120} value={form.full_name} onChange={(event) => setForm({ ...form, full_name: event.target.value })}/></label>
           <label className="block space-y-1 text-sm">Email<input className={INPUT_CLASS} type="email" required value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })}/></label>
