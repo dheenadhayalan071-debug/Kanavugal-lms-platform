@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookOpen, CalendarDays, ClipboardCheck, FileText, GraduationCap, LayoutDashboard, LogOut, Megaphone, Settings2, ShieldCheck, Users } from 'lucide-react';
+import { BookOpen, CalendarDays, ClipboardCheck, Download, FileText, GraduationCap, LayoutDashboard, LogOut, Megaphone, Settings2, ShieldCheck, Trash2, Users } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { Role } from './types/prisma';
 
 type UserProfile = { id: string; email: string; full_name: string | null; role: string; status: string; branch_id?: string | null; class_level?: string | null; academic_track?: string | null };
 type Course = { id: string; slug: string; title: string; description: string; subject: string; class_level: string; academic_track: string; instructor_id: string; is_published: boolean };
 type ModuleRow = { id: string; course_id: string; title: string; description: string; position: number; content_type: string; duration_minutes: number; media_url: string | null; content: string; is_published: boolean };
+type CourseMaterial = { id: string; module_id: string; file_name: string; storage_path: string; mime_type: string; file_size: number; created_at: string };
 type Batch = { id: string; name: string; code: string; branch_id: string; lead_teacher_id: string | null };
 type LiveClass = { id: string; batch_id: string; title: string; subject: string; starts_at: string; ends_at: string | null; meeting_url: string | null };
 type Exam = { id: string; title: string; description: string; duration_minutes: number; scheduled_at: string | null; total_marks: number; is_published: boolean; results_released: boolean };
@@ -23,6 +24,7 @@ function Banner({ children, success = false }: { children: React.ReactNode; succ
 }
 function Empty({ text }: { text: string }) { return <div className={`${panel} mt-4 text-sm text-[#A7ADBB]`}>{text}</div>; }
 function PageHeading({ title, text }: { title: string; text: string }) { return <div className="mb-5"><h2 className="text-2xl font-bold">{title}</h2><p className="mt-1 text-sm text-[#9CA3AF]">{text}</p></div>; }
+function formatFileSize(bytes: number) { return bytes < 1024 * 1024 ? `${Math.max(1, Math.ceil(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`; }
 
 export function ProductionWorkspace({ profile, path, onNavigate, onAdmin, onSignOut }: {
   profile: UserProfile;
@@ -103,6 +105,7 @@ function LearningPage({ profile }: { profile: UserProfile }) {
   const [courses, setCourses] = useState<Course[]>([]);
   const [selected, setSelected] = useState<Course | null>(null);
   const [modules, setModules] = useState<ModuleRow[]>([]);
+  const [materialsByModule, setMaterialsByModule] = useState<Record<string, CourseMaterial[]>>({});
   const [progress, setProgress] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -113,7 +116,14 @@ function LearningPage({ profile }: { profile: UserProfile }) {
     setSelected(course);
     const { data, error: queryError } = await db.from('modules').select('id,course_id,title,description,position,content_type,duration_minutes,media_url,content,is_published').eq('course_id', course.id).order('position');
     if (queryError) { setError('Course material could not be loaded for this account.'); return; }
-    setModules((data ?? []) as ModuleRow[]);
+    const loadedModules = (data ?? []) as ModuleRow[];
+    setModules(loadedModules);
+    if (loadedModules.length) {
+      const { data: materialRows, error: materialError } = await db.from('course_materials').select('id,module_id,file_name,storage_path,mime_type,file_size,created_at').in('module_id', loadedModules.map((module) => module.id)).order('created_at');
+      if (materialError) setError('Private course attachments could not be loaded.');
+      const grouped = (materialRows ?? []).reduce<Record<string, CourseMaterial[]>>((all, row) => { (all[row.module_id] ??= []).push(row as CourseMaterial); return all; }, {});
+      setMaterialsByModule(grouped);
+    } else setMaterialsByModule({});
     if (isStudent) {
       const { data: done } = await db.from('module_progress').select('module_id').eq('student_id', profile.id).eq('is_completed', true);
       setProgress(new Set((done ?? []).map((row) => row.module_id)));
@@ -163,6 +173,14 @@ function LearningPage({ profile }: { profile: UserProfile }) {
     void load().catch((loadError) => { console.error(loadError); if (active) { setError('Course access could not be loaded.'); setLoading(false); } });
     return () => { active = false; };
   }, [isStudent, profile.id, profile.role, refreshModules]);
+  const openPrivateMaterial = async (material: CourseMaterial) => {
+    if (!supabase) return;
+    setBusy(true); setError('');
+    const { data, error: signedError } = await db.storage.from('lms-course-materials').createSignedUrl(material.storage_path, 300, { download: material.file_name });
+    setBusy(false);
+    if (signedError || !data?.signedUrl) { setError('This file is not available for your account. Ask the course staff to check its access.'); return; }
+    window.location.assign(data.signedUrl);
+  };
   const complete = async (module: ModuleRow) => {
     if (!supabase || !isStudent) return;
     setBusy(true); setError('');
@@ -174,13 +192,15 @@ function LearningPage({ profile }: { profile: UserProfile }) {
   return <><PageHeading title={isStudent ? 'My learning' : 'Course library'} text="Choose an enrolled or assigned course, then work through its published lessons."/>
     {error && <Banner>{error}</Banner>}{loading ? <Empty text="Loading course access…"/> : courses.length === 0 ? <Empty text={profile.role === Role.PARENT ? 'No courses are linked to a child account yet.' : 'No courses are assigned to this account yet. An administrator can enrol the student or staff member.'}/> : <div className="grid gap-5 xl:grid-cols-[280px_1fr]">
       <aside className={`${panel} h-fit`}><h3 className="font-semibold">Courses</h3><div className="mt-3 space-y-2">{courses.map((course) => <button key={course.id} onClick={() => void refreshModules(course)} className={`w-full rounded-md p-3 text-left ${selected?.id === course.id ? 'bg-[#29252B] text-[#F1D4AE]' : 'bg-[#0D1016] hover:bg-[#1C2029]'}`}><span className="block font-medium">{course.title}</span><span className="mt-1 block text-xs text-[#8E95A4]">{course.subject} · {course.class_level}</span></button>)}</div></aside>
-      <section className={panel}><h3 className="text-xl font-semibold">{selected?.title ?? 'Lessons'}</h3><p className="mt-1 text-sm text-[#9CA3AF]">{selected?.description}</p>{modules.length === 0 ? <Empty text="No published modules are available for this course."/> : <div className="mt-4 space-y-3">{modules.map((module) => <article key={module.id} className="rounded-lg border border-[#2B303B] p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs uppercase tracking-widest text-[#DCC09A]">Lesson {module.position} · {module.content_type.replaceAll('_', ' ').toLowerCase()}</p><h4 className="mt-1 font-semibold">{module.title}</h4><p className="mt-1 text-sm text-[#9CA3AF]">{module.description}</p></div>{isStudent && <button className={progress.has(module.id) ? secondary : button} disabled={busy || progress.has(module.id)} onClick={() => void complete(module)}>{progress.has(module.id) ? 'Completed' : 'Mark complete'}</button>}</div>{module.content && <div className="mt-3 whitespace-pre-wrap rounded-md bg-[#0B0E13] p-3 text-sm leading-6 text-[#CDD1D9]">{module.content}</div>}{module.media_url && <a className="mt-3 inline-block text-sm text-[#EBCB9D] underline" href={module.media_url} target="_blank" rel="noreferrer">Open course resource</a>}</article>)}</div>}</section>
+      <section className={panel}><h3 className="text-xl font-semibold">{selected?.title ?? 'Lessons'}</h3><p className="mt-1 text-sm text-[#9CA3AF]">{selected?.description}</p>{modules.length === 0 ? <Empty text="No published modules are available for this course."/> : <div className="mt-4 space-y-3">{modules.map((module) => <article key={module.id} className="rounded-lg border border-[#2B303B] p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs uppercase tracking-widest text-[#DCC09A]">Lesson {module.position} · {module.content_type.replaceAll('_', ' ').toLowerCase()}</p><h4 className="mt-1 font-semibold">{module.title}</h4><p className="mt-1 text-sm text-[#9CA3AF]">{module.description}</p></div>{isStudent && <button className={progress.has(module.id) ? secondary : button} disabled={busy || progress.has(module.id)} onClick={() => void complete(module)}>{progress.has(module.id) ? 'Completed' : 'Mark complete'}</button>}</div>{module.content && <div className="mt-3 whitespace-pre-wrap rounded-md bg-[#0B0E13] p-3 text-sm leading-6 text-[#CDD1D9]">{module.content}</div>}{(materialsByModule[module.id] ?? []).length > 0 && <div className="mt-4 rounded-md border border-[#2A2E39] p-3"><p className="text-xs font-semibold uppercase tracking-wider text-[#DCC09A]">Course files</p><ul className="mt-2 space-y-2">{materialsByModule[module.id].map((material) => <li key={material.id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{material.file_name} <span className="text-xs text-[#8E95A4]">· {material.mime_type} · {formatFileSize(Number(material.file_size))}</span></span><button className="inline-flex items-center gap-1 text-[#EBCB9D] underline" disabled={busy} onClick={() => void openPrivateMaterial(material)}><Download className="h-3.5 w-3.5"/>Download securely</button></li>)}</ul></div>}{module.media_url && <a className="mt-3 inline-block text-sm text-[#EBCB9D] underline" href={module.media_url} target="_blank" rel="noreferrer">Open course resource</a>}</article>)}</div>}</section>
     </div>}
   </>;
 }
 
 function CourseStudio({ profile }: { profile: UserProfile }) {
   const [courses, setCourses] = useState<Course[]>([]);
+  const [modules, setModules] = useState<ModuleRow[]>([]);
+  const [materialsByModule, setMaterialsByModule] = useState<Record<string, CourseMaterial[]>>({});
   const [batches, setBatches] = useState<Batch[]>([]);
   const [staff, setStaff] = useState<UserProfile[]>([]);
   const [selectedId, setSelectedId] = useState('');
@@ -189,7 +209,7 @@ function CourseStudio({ profile }: { profile: UserProfile }) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [courseForm, setCourseForm] = useState({ title: '', subject: '', class_level: '', academic_track: '', description: '', instructor_id: profile.id });
-  const [moduleForm, setModuleForm] = useState({ title: '', description: '', content: '', duration_minutes: 15, media_url: '' });
+  const [moduleForm, setModuleForm] = useState({ title: '', description: '', content: '', content_type: 'PDF_MATERIAL', duration_minutes: 15, media_url: '' });
   const [batchId, setBatchId] = useState('');
   const isAdmin = profile.role === Role.ADMIN;
   const refresh = useCallback(async () => {
@@ -205,6 +225,18 @@ function CourseStudio({ profile }: { profile: UserProfile }) {
     if (courseResult.error || batchResult.error || staffResult.error) setError('Some course studio data could not be loaded. Check academy access assignments.');
   }, [isAdmin, profile.id]);
   useEffect(() => { void refresh(); }, [refresh]);
+  const loadCourseModules = useCallback(async (courseId: string) => {
+    if (!supabase || !courseId) return;
+    const { data: moduleRows, error: modulesError } = await db.from('modules').select('id,course_id,title,description,position,content_type,duration_minutes,media_url,content,is_published').eq('course_id', courseId).order('position');
+    if (modulesError) { setError('Course lessons could not be loaded.'); return; }
+    const loadedModules = (moduleRows ?? []) as ModuleRow[];
+    setModules(loadedModules);
+    if (!loadedModules.length) { setMaterialsByModule({}); return; }
+    const { data: materialRows, error: materialsError } = await db.from('course_materials').select('id,module_id,file_name,storage_path,mime_type,file_size,created_at').in('module_id', loadedModules.map((module) => module.id)).order('created_at');
+    if (materialsError) { setError('Course files could not be loaded.'); setMaterialsByModule({}); return; }
+    setMaterialsByModule((materialRows ?? []).reduce<Record<string, CourseMaterial[]>>((all, row) => { (all[row.module_id] ??= []).push(row as CourseMaterial); return all; }, {}));
+  }, []);
+  useEffect(() => { if (selectedId) void loadCourseModules(selectedId); else { setModules([]); setMaterialsByModule({}); } }, [selectedId, loadCourseModules]);
   const createCourse = async (event: React.FormEvent) => {
     event.preventDefault(); if (!supabase) return;
     setBusy(true); setError(''); setSuccess('');
@@ -219,10 +251,53 @@ function CourseStudio({ profile }: { profile: UserProfile }) {
     event.preventDefault(); if (!supabase || !selectedId) return;
     setBusy(true); setError(''); setSuccess('');
     const { count } = await db.from('modules').select('id', { count: 'exact', head: true }).eq('course_id', selectedId);
-    const { error: insertError } = await db.from('modules').insert({ course_id: selectedId, title: moduleForm.title.trim(), description: moduleForm.description.trim(), content: moduleForm.content.trim(), duration_minutes: Number(moduleForm.duration_minutes), media_url: moduleForm.media_url.trim() || null, content_type: moduleForm.media_url ? 'VOD_LECTURE' : 'PDF_MATERIAL', position: (count ?? 0) + 1, is_published: false });
+    const { error: insertError } = await db.from('modules').insert({ course_id: selectedId, title: moduleForm.title.trim(), description: moduleForm.description.trim(), content: moduleForm.content.trim(), duration_minutes: Number(moduleForm.duration_minutes), media_url: moduleForm.media_url.trim() || null, content_type: moduleForm.content_type, position: (count ?? 0) + 1, is_published: false });
     setBusy(false);
     if (insertError) { setError('Lesson could not be added.'); return; }
-    setSuccess('Draft lesson added. Publish the course when the materials are reviewed.'); setModuleForm({ title: '', description: '', content: '', duration_minutes: 15, media_url: '' });
+    setSuccess('Draft lesson added. Attach files and publish only after the lesson is reviewed.'); setModuleForm({ title: '', description: '', content: '', content_type: 'PDF_MATERIAL', duration_minutes: 15, media_url: '' }); await loadCourseModules(selectedId);
+  };
+  const toggleModulePublish = async (module: ModuleRow) => {
+    if (!supabase) return;
+    setBusy(true); setError(''); setSuccess('');
+    const { error: updateError } = await db.from('modules').update({ is_published: !module.is_published }).eq('id', module.id);
+    setBusy(false);
+    if (updateError) setError('Lesson publication could not be changed.');
+    else { setSuccess(module.is_published ? 'Lesson moved back to draft.' : 'Lesson published. Learners can see it when the course is published.'); await loadCourseModules(selectedId); }
+  };
+  const uploadMaterial = async (module: ModuleRow, file: File) => {
+    if (!supabase || !selectedId) return;
+    const allowedTypes = ['application/pdf', 'video/mp4', 'video/webm', 'image/jpeg', 'image/png'];
+    if (!allowedTypes.includes(file.type)) { setError('Choose a PDF, MP4/WebM video, JPEG or PNG image.'); return; }
+    if (file.size < 1 || file.size > 50 * 1024 * 1024) { setError('Each file must be smaller than 50 MB.'); return; }
+    setBusy(true); setError(''); setSuccess('');
+    const safeName = file.name.normalize('NFKD').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-120) || 'course-material';
+    const storagePath = `${selectedId}/${module.id}/${crypto.randomUUID()}-${safeName}`;
+    const { error: uploadError } = await db.storage.from('lms-course-materials').upload(storagePath, file, { contentType: file.type, cacheControl: '300', upsert: false });
+    if (uploadError) { setBusy(false); setError('Upload failed. Check the file type, size, network, and course access.'); return; }
+    const { error: metadataError } = await db.from('course_materials').insert({ module_id: module.id, file_name: file.name.slice(0, 255), storage_path: storagePath, mime_type: file.type, file_size: file.size, uploaded_by: profile.id });
+    if (metadataError) {
+      await db.storage.from('lms-course-materials').remove([storagePath]);
+      setBusy(false); setError('The file uploaded but its course record could not be saved; the temporary upload was removed.'); return;
+    }
+    setBusy(false); setSuccess(`Uploaded ${file.name}. It is stored privately with this lesson.`); await loadCourseModules(selectedId);
+  };
+  const openStudioMaterial = async (material: CourseMaterial) => {
+    if (!supabase) return;
+    setBusy(true); setError('');
+    const { data, error: signedError } = await db.storage.from('lms-course-materials').createSignedUrl(material.storage_path, 300, { download: material.file_name });
+    setBusy(false);
+    if (signedError || !data?.signedUrl) { setError('This private file could not be opened.'); return; }
+    window.location.assign(data.signedUrl);
+  };
+  const deleteMaterial = async (material: CourseMaterial) => {
+    if (!supabase || !window.confirm(`Remove “${material.file_name}” from this lesson?`)) return;
+    setBusy(true); setError(''); setSuccess('');
+    const { error: removeError } = await db.storage.from('lms-course-materials').remove([material.storage_path]);
+    if (removeError) { setBusy(false); setError('File could not be removed from private storage.'); return; }
+    const { error: rowError } = await db.from('course_materials').delete().eq('id', material.id);
+    setBusy(false);
+    if (rowError) { setError('The file was removed, but its list entry could not be cleared. Refresh and retry.'); return; }
+    setSuccess('Course file removed.'); await loadCourseModules(selectedId);
   };
   const togglePublish = async (course: Course) => {
     if (!supabase) return;
@@ -238,7 +313,7 @@ function CourseStudio({ profile }: { profile: UserProfile }) {
     setBusy(false);
     if (assignError) setError('Batch assignment failed.'); else setSuccess('Course assigned to batch.');
   };
-  return <><PageHeading title="Course studio" text="Create a draft, add lesson notes or trusted external resources, assign it to a batch, then publish."/>
+  return <><PageHeading title="Course studio" text="Create drafts, organize lessons, attach private course files, assign batches and publish approved materials."/>
     {error && <div className="mb-4"><Banner>{error}</Banner></div>}{success && <div className="mb-4"><Banner success>{success}</Banner></div>}
     <div className="grid gap-5 xl:grid-cols-2"><section className={panel}><h3 className="text-lg font-semibold">Create a course</h3><form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={(event) => void createCourse(event)}>
       <label className="space-y-1 text-sm">Course title<input className={input} required maxLength={140} value={courseForm.title} onChange={(event) => setCourseForm({ ...courseForm, title: event.target.value })}/></label>
@@ -252,8 +327,9 @@ function CourseStudio({ profile }: { profile: UserProfile }) {
     <section className={panel}><h3 className="text-lg font-semibold">Courses & lessons</h3>{loading ? <p className="mt-3 text-sm text-[#9CA3AF]">Loading…</p> : courses.length === 0 ? <p className="mt-3 text-sm text-[#9CA3AF]">No course drafts yet.</p> : <>
       <label className="mt-3 block space-y-1 text-sm">Select course<select className={input} value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>{courses.map((course) => <option key={course.id} value={course.id}>{course.title} · {course.is_published ? 'Published' : 'Draft'}</option>)}</select></label>
       {courses.find((course) => course.id === selectedId) && <div className="mt-3 flex flex-wrap gap-2"><button className={secondary} disabled={busy} onClick={() => void togglePublish(courses.find((course) => course.id === selectedId)!)}>{courses.find((course) => course.id === selectedId)?.is_published ? 'Unpublish' : 'Publish course'}</button>{isAdmin && <><select className={`${input} max-w-xs`} value={batchId} onChange={(event) => setBatchId(event.target.value)}><option value="">Choose a batch…</option>{batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name} ({batch.code})</option>)}</select><button className={secondary} disabled={!batchId || busy} onClick={() => void assignBatch()}>Assign batch</button></>}</div>}
-      <form className="mt-5 space-y-3 border-t border-[#2A2E39] pt-4" onSubmit={(event) => void createModule(event)}><h4 className="font-medium">Add lesson</h4><input className={input} required placeholder="Lesson title" value={moduleForm.title} onChange={(event) => setModuleForm({ ...moduleForm, title: event.target.value })}/><textarea className={input} rows={3} placeholder="Lesson notes or instructions" value={moduleForm.content} onChange={(event) => setModuleForm({ ...moduleForm, content: event.target.value })}/><input className={input} type="url" placeholder="Trusted external video/resource URL (optional)" value={moduleForm.media_url} onChange={(event) => setModuleForm({ ...moduleForm, media_url: event.target.value })}/><div className="flex flex-wrap items-center gap-3"><label className="text-sm text-[#A7ADBB]">Minutes<input className={`${input} ml-2 w-24`} type="number" min={0} max={600} value={moduleForm.duration_minutes} onChange={(event) => setModuleForm({ ...moduleForm, duration_minutes: Number(event.target.value) })}/></label><button className={button} disabled={busy || !selectedId}>Add lesson</button></div></form>
-    </>}</section></div><p className="mt-4 text-xs text-[#808797]">Drafts are not visible to students until published and enrolled. Uploads are not enabled yet; use only academy-approved links until private file storage is configured.</p>
+      <form className="mt-5 space-y-3 border-t border-[#2A2E39] pt-4" onSubmit={(event) => void createModule(event)}><h4 className="font-medium">Add lesson draft</h4><input className={input} required placeholder="Lesson title" value={moduleForm.title} onChange={(event) => setModuleForm({ ...moduleForm, title: event.target.value })}/><textarea className={input} rows={3} placeholder="Lesson notes or instructions (optional)" value={moduleForm.content} onChange={(event) => setModuleForm({ ...moduleForm, content: event.target.value })}/><label className="block space-y-1 text-sm">Lesson format<select className={input} value={moduleForm.content_type} onChange={(event) => setModuleForm({ ...moduleForm, content_type: event.target.value })}><option value="PDF_MATERIAL">Reading / course material</option><option value="VOD_LECTURE">Video lesson</option><option value="LIVE_CLASS">Live class reference</option></select></label><input className={input} type="url" placeholder="Trusted external video/resource URL (optional)" value={moduleForm.media_url} onChange={(event) => setModuleForm({ ...moduleForm, media_url: event.target.value })}/><div className="flex flex-wrap items-center gap-3"><label className="text-sm text-[#A7ADBB]">Duration (minutes)<input className={`${input} ml-2 w-24`} type="number" min={0} max={600} value={moduleForm.duration_minutes} onChange={(event) => setModuleForm({ ...moduleForm, duration_minutes: Number(event.target.value) })}/></label><button className={button} disabled={busy || !selectedId}>Add lesson</button></div></form>
+      <div className="mt-5 border-t border-[#2A2E39] pt-4"><h4 className="font-medium">Lesson and file library</h4><p className="mt-1 text-xs leading-5 text-[#9299A8]">Files are private. Supported: PDF, MP4/WebM, JPEG and PNG; maximum 50 MB each. Learners get temporary access only when both the lesson and course are published.</p>{modules.length === 0 ? <p className="mt-3 text-sm text-[#9299A8]">Add a lesson draft to attach course files.</p> : <div className="mt-3 space-y-3">{modules.map((module) => <article key={module.id} className="rounded-lg border border-[#2A2E39] p-3"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs uppercase tracking-wider text-[#DCC09A]">Lesson {module.position} · {module.content_type.replaceAll('_', ' ').toLowerCase()} · {module.is_published ? 'Published' : 'Draft'}</p><h5 className="mt-1 font-medium">{module.title}</h5>{module.description && <p className="mt-1 text-sm text-[#9CA3AF]">{module.description}</p>}</div><button type="button" className={secondary} disabled={busy} onClick={() => void toggleModulePublish(module)}>{module.is_published ? 'Move to draft' : 'Publish lesson'}</button></div><label className="mt-3 block text-sm text-[#B7BDCA]">Attach a course file<input className="mt-2 block w-full text-xs text-[#9CA3AF] file:mr-3 file:rounded file:border-0 file:bg-[#252A36] file:px-3 file:py-2 file:text-[#F3F4F6]" type="file" accept="application/pdf,video/mp4,video/webm,image/jpeg,image/png" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadMaterial(module, file); event.target.value = ''; }}/></label>{(materialsByModule[module.id] ?? []).length > 0 && <ul className="mt-3 space-y-2 border-t border-[#252A36] pt-3">{materialsByModule[module.id].map((material) => <li key={material.id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="min-w-0 break-all">{material.file_name} <span className="text-xs text-[#8E95A4]">· {formatFileSize(Number(material.file_size))}</span></span><div className="flex gap-3"><button type="button" className="inline-flex items-center gap-1 text-xs text-[#EBCB9D] underline" disabled={busy} onClick={() => void openStudioMaterial(material)}><Download className="h-3.5 w-3.5"/>Download</button><button type="button" aria-label={`Remove ${material.file_name}`} className="inline-flex items-center gap-1 text-xs text-red-300 underline" disabled={busy} onClick={() => void deleteMaterial(material)}><Trash2 className="h-3.5 w-3.5"/>Remove</button></div></li>)}</ul>}</article>)}</div>}</div>
+    </>}</section></div><p className="mt-4 text-xs text-[#808797]">Only approved content should be published. Unpublished lessons/files stay hidden from learners, and access is enforced by database and storage policies.</p>
   </>;
 }
 

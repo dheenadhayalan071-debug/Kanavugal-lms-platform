@@ -31,7 +31,7 @@ Menu items are filtered by role for ease of use; **Postgres RLS remains the auth
 
 ### Phase C — Teaching and content
 - Staff create courses and ordered modules; publish/unpublish controls student visibility.
-- Private object storage for course files; signed/authorized access only, upload size/type limits, no public buckets.
+- Implemented: private course-material bucket, per-module uploads, file-type/size validation, temporary signed access, and role/assignment-scoped object policies. Keep the bucket private; test student/guardian access after both course and module are published.
 - Student course access must come from active batch/course enrolment; progress writes only affect the signed-in learner.
 
 ### Phase D — Assessment
@@ -71,7 +71,7 @@ Do not send secrets in chat. Configure SMTP inside Supabase. Before real onboard
 
 ## 5) Current implementation status
 
-- Implemented in this build: role-filtered navigation; course/lesson authoring and enrolled learning progress; atomic multi-question MCQ/descriptive exam setup, student attempts, server-side objective grading, descriptive grading queue and result release; batch attendance, class schedules, branch/batch setup, branch notices, guardian links/child lookup, batch enrolment, invite-only auth and admin access.
-- Security additions applied to the approved Supabase project: attendance RLS; objective marks hidden from direct `exam_submissions` reads; students can only write progress for enrolled modules; result scores are returned through a release-aware RPC; staff use narrow roster, grading, and descriptive-answer RPCs; catalog reads are scoped to assignments/relationships. The `admin-invite-user` Edge Function keeps service credentials server-side. Migrations `202611240004`–`202611240009` are listed as executed in Supabase migration history.
-- Still needed: private storage bucket/upload/signing workflow; richer exam rubrics and reporting; fees/payments excluded from this release; automated multi-role RLS/browser tests; SMTP provider setup; operational, privacy, backup/restore, accessibility and support readiness.
+- Implemented in this build: role-filtered navigation; Admin's live-data setup checklist; course/lesson authoring, private per-lesson file library, temporary secure downloads, and enrolled learning progress; atomic multi-question MCQ/descriptive exam setup, student attempts, server-side objective grading, descriptive grading queue and result release; batch attendance, class schedules, branch/batch setup, branch notices, guardian links/child lookup, batch enrolment, invite-only auth and admin access.
+- Security additions applied to the approved Supabase project: attendance RLS; objective marks hidden from direct `exam_submissions` reads; students can only write progress for enrolled modules; result scores are returned through a release-aware RPC; staff use narrow roster, grading, and descriptive-answer RPCs; catalog reads and course file storage are scoped to assignments/relationships. The `admin-invite-user` Edge Function keeps service credentials server-side. Migrations `202611240004`–`202611240010` are listed as executed in Supabase migration history.
+- Still needed: synthetic multi-role tests for private-file access, richer exam rubrics and reporting, SMTP provider setup, and operational, privacy, backup/restore, accessibility and support readiness. Fees/payments remain excluded from this release.
 - The project currently has no profiles/branches/courses/exams. Production stays blank until academy details are verified; the Admin setup checklist reads current records and never creates sample data. Use only synthetic records in a separate test environment. Do not import unapproved spreadsheets or use real learner records until the test matrix and owner sign-off are complete.
