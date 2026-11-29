@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, GraduationCap, Lock, Mail, ShieldCheck, Users } from 'lucide-react';
+import { ArrowRight, GraduationCap, Lock, Mail, ShieldCheck } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, isLiveBackendConfigured } from './lib/supabase';
 import { normalizeEmail, validateInviteDraft, validatePasswordPair } from './lib/authWorkflow';
 import { ApprovalStatus, Role } from './types/prisma';
+import { ProductionWorkspace } from './ProductionWorkspace';
 
 interface LiveProfile {
   id: string;
@@ -20,7 +21,6 @@ interface Branch { id: string; name: string; code: string }
 interface Batch { id: string; name: string; code: string; branch_id: string }
 interface Enrollment { student_id: string; batch_id: string; is_active: boolean }
 
-const roleValues = new Set<string>(Object.values(Role));
 const INITIAL_ADMIN_EMAIL = 'dheenadhayalan071@gmail.com';
 const ASSIGNABLE_ROLES = [Role.STUDENT, Role.TEACHER, Role.PARENT] as const;
 const ACCOUNT_STATUSES = ['PENDING', 'APPROVED', 'SUSPENDED'] as const;
@@ -120,6 +120,7 @@ export default function ProductionApp() {
     try {
       const { error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
       if (error) setAuthError('Sign-in failed. Check your email and password, and confirm you have an academy invitation.');
+      else navigate('/');
     } catch (error) {
       console.error('Secure sign-in failed.', error);
       setAuthError('Secure sign-in is temporarily unavailable. Please try again.');
@@ -139,19 +140,17 @@ export default function ProductionApp() {
 
   if (session && profile) {
     const approved = getProfileStatus(profile.status) === ApprovalStatus.APPROVED;
-    const role = roleValues.has(profile.role) ? profile.role : 'STUDENT';
     if (path === '/admin') {
       if (profile.role !== Role.ADMIN || !approved) return <AppFrame><section className={`${PANEL_CLASS} mx-auto max-w-xl`}><h1 className="text-2xl font-bold">Administrator access required</h1><p className="mt-3 text-sm text-[#9CA3AF]">Only an approved LMS administrator can manage invitations, approvals, roles, and enrolments.</p><button className={`${BUTTON_CLASS} mt-5`} onClick={() => navigate('/')}>Return</button></section></AppFrame>;
-      return <AdminConsole profile={profile} onSignOut={() => void signOut()} />;
+      return <AdminConsole profile={profile} onSignOut={() => void signOut()} onWorkspace={() => navigate('/')} />;
     }
-    return <AppFrame><section className={`${PANEL_CLASS} mx-auto max-w-2xl`}>
-      <p className="text-xs font-mono uppercase tracking-widest text-brand-champagne">{approved ? 'Secure account connected' : 'Account awaiting approval'}</p>
-      <h1 className="mt-3 text-2xl font-bold">{approved ? `Welcome, ${profile.full_name || profile.email}` : 'Your account is pending'}</h1>
-      <p className="mt-3 text-sm leading-6 text-[#9CA3AF]">{approved
-        ? `Your ${role.toLowerCase()} account is verified. LMS learning and administration features are being connected to the live database.`
-        : 'Your email is verified. An academy administrator must approve your account and assign your access before you can enter the LMS.'}</p>
-      <div className="mt-6 flex flex-wrap gap-3">{approved && profile.role === Role.ADMIN && <button className={BUTTON_CLASS} onClick={() => navigate('/admin')}><Users className="h-4 w-4" />Manage academy access</button>}<button className="rounded-md border border-[#3A3E4B] px-4 py-2 text-sm" onClick={() => void signOut()}>Sign out</button></div>
+    if (!approved) return <AppFrame><section className={`${PANEL_CLASS} mx-auto max-w-2xl`}>
+      <p className="text-xs font-mono uppercase tracking-widest text-brand-champagne">Account awaiting approval</p>
+      <h1 className="mt-3 text-2xl font-bold">Your account is pending</h1>
+      <p className="mt-3 text-sm leading-6 text-[#9CA3AF]">Your email is verified. An academy administrator must approve your account and assign your access before you can enter the LMS.</p>
+      <button className="mt-6 rounded-md border border-[#3A3E4B] px-4 py-2 text-sm" onClick={() => void signOut()}>Sign out</button>
     </section></AppFrame>;
+    return <ProductionWorkspace profile={profile} path={path} onNavigate={navigate} onAdmin={() => navigate('/admin')} onSignOut={() => void signOut()} />;
   }
 
   return <main className={`${APP_CLASS} flex flex-col items-center justify-center px-4 py-8`}>
@@ -222,11 +221,13 @@ function ForgotPasswordPage({ initialEmail, onBack }: { initialEmail: string; on
     <button className="mt-5 block text-sm text-[#DCC09A] underline" onClick={onBack}>Back to sign in</button></section></AppFrame>;
 }
 
-function AdminConsole({ profile, onSignOut }: { profile: LiveProfile; onSignOut: () => void }) {
+function AdminConsole({ profile, onSignOut, onWorkspace }: { profile: LiveProfile; onSignOut: () => void; onWorkspace: () => void }) {
   const [users, setUsers] = useState<LiveProfile[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
+  const [guardianLinks, setGuardianLinks] = useState<{ id: string; parent_id: string; student_id: string; relationship: string; is_active: boolean }[]>([]);
+  const [guardianForm, setGuardianForm] = useState({ parent_id: '', student_id: '', relationship: 'Parent / Guardian' });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -238,19 +239,21 @@ function AdminConsole({ profile, onSignOut }: { profile: LiveProfile; onSignOut:
   const refresh = useCallback(async () => {
     if (!supabase) return;
     setLoading(true); setError('');
-    const [userResult, branchResult, batchResult, enrollmentResult] = await Promise.all([
+    const [userResult, branchResult, batchResult, enrollmentResult, guardianResult] = await Promise.all([
       supabase.from('profiles').select('id,email,full_name,role,status,branch_id,class_level,academic_track,created_at').order('created_at', { ascending: false }),
       supabase.from('branches').select('id,name,code').order('name'),
       supabase.from('batches').select('id,name,code,branch_id').order('name'),
       supabase.from('batch_enrollments').select('student_id,batch_id,is_active'),
+      supabase.from('parent_student_links').select('id,parent_id,student_id,relationship,is_active'),
     ]);
-    const failed = userResult.error ?? branchResult.error ?? batchResult.error ?? enrollmentResult.error;
+    const failed = userResult.error ?? branchResult.error ?? batchResult.error ?? enrollmentResult.error ?? guardianResult.error;
     if (failed) setError('Could not load academy access data. Confirm the admin account and database policies.');
     else {
       setUsers((userResult.data ?? []) as LiveProfile[]);
       setBranches((branchResult.data ?? []) as Branch[]);
       setBatches((batchResult.data ?? []) as Batch[]);
       setEnrollments((enrollmentResult.data ?? []) as Enrollment[]);
+      setGuardianLinks(guardianResult.data ?? []);
     }
     setLoading(false);
   }, []);
@@ -309,9 +312,27 @@ function AdminConsole({ profile, onSignOut }: { profile: LiveProfile; onSignOut:
     await refresh();
   };
 
+  const linkGuardian = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!supabase || !guardianForm.parent_id || !guardianForm.student_id) return;
+    setBusy(true); setError(''); setSuccess('');
+    const { error: linkError } = await supabase.from('parent_student_links').upsert({
+      parent_id: guardianForm.parent_id,
+      student_id: guardianForm.student_id,
+      relationship: guardianForm.relationship.trim() || 'Parent / Guardian',
+      is_active: true,
+      created_by: profile.id,
+    }, { onConflict: 'parent_id,student_id' });
+    setBusy(false);
+    if (linkError) { setError('Guardian link could not be saved. Check that the selected accounts are different and verified.'); return; }
+    setSuccess('Guardian relationship linked. The guardian can now see only this linked learner’s allowed records.');
+    setGuardianForm({ ...guardianForm, student_id: '' });
+    await refresh();
+  };
+
   const students = useMemo(() => users.filter((user) => user.role === Role.STUDENT), [users]);
   return <AppFrame>
-    <header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><p className="text-xs font-mono uppercase tracking-widest text-brand-champagne">Academy administration</p><h1 className="mt-2 text-3xl font-bold">Invites, approvals & enrolments</h1><p className="mt-2 text-sm text-[#9CA3AF]">Signed in as {profile.email}. Admin access is enforced again by Supabase RLS and RPC permissions.</p></div><button className="rounded-md border border-[#3A3E4B] px-4 py-2 text-sm" onClick={onSignOut}>Sign out</button></header>
+    <header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><p className="text-xs font-mono uppercase tracking-widest text-brand-champagne">Academy administration</p><h1 className="mt-2 text-3xl font-bold">Invites, approvals & enrolments</h1><p className="mt-2 text-sm text-[#9CA3AF]">Signed in as {profile.email}. Admin access is enforced again by Supabase RLS and RPC permissions.</p></div><div className="flex gap-2"><button className="rounded-md border border-[#3A3E4B] px-4 py-2 text-sm" onClick={onWorkspace}>Workspace</button><button className="rounded-md border border-[#3A3E4B] px-4 py-2 text-sm" onClick={onSignOut}>Sign out</button></div></header>
     {error && <div className="mb-4"><Notice>{error}</Notice></div>}{success && <div className="mb-4"><Notice kind="success">{success}</Notice></div>}
     <div className="grid gap-6 lg:grid-cols-[minmax(280px,0.8fr)_minmax(0,1.4fr)]">
       <section className={PANEL_CLASS}><h2 className="text-xl font-semibold">Invite a person</h2><p className="mt-1 text-sm text-[#9CA3AF]">Sends a secure, single-use Supabase invitation. New access starts pending.</p>
@@ -343,6 +364,10 @@ function AdminConsole({ profile, onSignOut }: { profile: LiveProfile; onSignOut:
         })}</div>}
       </section>
     </div>
-    <p className="mt-5 text-xs leading-5 text-[#838897]">Initial owner bootstrap is restricted to the confirmed owner identity. This console cannot promote additional administrators. Enrolment records are protected by database policies; production LMS screens are still being migrated.</p>
+    <section className={`${PANEL_CLASS} mt-6`}><h2 className="text-xl font-semibold">Guardian links</h2><p className="mt-1 text-sm text-[#9CA3AF]">Only create a link after verifying the guardian and student relationship.</p>
+      <form onSubmit={(event) => void linkGuardian(event)} className="mt-4 grid gap-3 sm:grid-cols-3"><select className={INPUT_CLASS} required value={guardianForm.parent_id} onChange={(event) => setGuardianForm({ ...guardianForm, parent_id: event.target.value })}><option value="">Choose guardian account</option>{users.filter((user) => user.role === Role.PARENT && user.status === 'APPROVED').map((user) => <option key={user.id} value={user.id}>{user.full_name || user.email}</option>)}</select><select className={INPUT_CLASS} required value={guardianForm.student_id} onChange={(event) => setGuardianForm({ ...guardianForm, student_id: event.target.value })}><option value="">Choose student account</option>{students.filter((user) => user.status === 'APPROVED').map((user) => <option key={user.id} value={user.id}>{user.full_name || user.email}</option>)}</select><button className={BUTTON_CLASS} disabled={busy}>Save verified link</button></form>
+      {guardianLinks.length > 0 && <div className="mt-4 space-y-2">{guardianLinks.map((link) => <div key={link.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#2A2E39] p-3 text-sm"><span>{users.find((user) => user.id === link.parent_id)?.full_name || 'Guardian'} → {users.find((user) => user.id === link.student_id)?.full_name || 'Student'} <span className="ml-2 text-xs text-[#9299A8]">{link.relationship} · {link.is_active ? 'active' : 'inactive'}</span></span>{link.is_active && <button className="text-xs text-red-300 underline" disabled={busy} onClick={async () => { if (!supabase) return; setBusy(true); const { error: unlinkError } = await supabase.from('parent_student_links').update({ is_active: false }).eq('id', link.id); setBusy(false); if (unlinkError) setError('Guardian link could not be revoked.'); else { setSuccess('Guardian access revoked.'); await refresh(); } }}>Revoke</button>}</div>)}</div>}
+    </section>
+    <p className="mt-5 text-xs leading-5 text-[#838897]">Initial owner bootstrap is restricted to the confirmed owner identity. This console cannot promote additional administrators. Enrolment records are protected by database policies; LMS modules are being released in phases.</p>
   </AppFrame>;
 }
