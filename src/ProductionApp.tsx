@@ -120,7 +120,11 @@ export default function ProductionApp() {
     try {
       const { error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
       if (error) setAuthError('Sign-in failed. Check your email and password, and confirm you have an academy invitation.');
-      else navigate('/');
+      else {
+        const requestedPath = window.location.pathname.replace(/\/+$/, '') || '/';
+        const protectedPaths = new Set(['/admin', '/learning', '/content', '/exams', '/schedule', '/attendance', '/announcements', '/setup']);
+        navigate(protectedPaths.has(requestedPath) ? requestedPath : '/');
+      }
     } catch (error) {
       console.error('Secure sign-in failed.', error);
       setAuthError('Secure sign-in is temporarily unavailable. Please try again.');
