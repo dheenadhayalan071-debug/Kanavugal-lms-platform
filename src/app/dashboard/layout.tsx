@@ -31,52 +31,13 @@ interface SidebarRouteItem {
   badge?: string;
 }
 
-const ROLE_USER_CARD: Record<
-  MockRole,
-  {
-    name: string;
-    identifier: string;
-    badge: string;
-    campus: string;
-    subMeta: string;
-  }
-> = {
-  STUDENT: {
-    name: 'Kavin Rajan',
-    identifier: 'Roll: KA-SBO-26-0142',
-    badge: 'Class 12',
-    campus: 'SBO Colony',
-    subMeta: 'SBO-JEE-2027-A',
-  },
-  TEACHER: {
-    name: 'Dr. Ananya Velu',
-    identifier: 'ID: KA-FAC-PHY-01',
-    badge: 'HOD Physics',
-    campus: 'SBO & Anaiyur',
-    subMeta: 'Senior Faculty',
-  },
-  PARENT: {
-    name: 'Rajan Sundaram',
-    identifier: 'Guardian ID: KA-PAR-089',
-    badge: 'Read-Only',
-    campus: 'SBO & Anaiyur',
-    subMeta: '2 Children Linked',
-  },
-  ADMIN: {
-    name: 'Meenakshi Sundaram',
-    identifier: 'ID: KA-ADM-001',
-    badge: 'Super Admin',
-    campus: 'All Branches',
-    subMeta: 'SBO & Anaiyur',
-  },
-};
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
 }
 
 export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
-  const { currentPath, navigate, mockRole } = useLms();
+  const { currentPath, navigate, mockRole, currentUser, branches, signOut } = useLms();
   const { userApprovals } = useMockGlobal();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
@@ -221,7 +182,13 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
   };
 
   const navItems = roleRoutes[activeRole] || roleRoutes.STUDENT;
-  const userCard = ROLE_USER_CARD[activeRole] || ROLE_USER_CARD.STUDENT;
+  const userCard = {
+    name: currentUser.name,
+    identifier: currentUser.email,
+    badge: currentUser.classGrade || currentUser.role,
+    campus: branches.find((branch) => branch.id === currentUser.branchId)?.name || 'Kanavugal Academy',
+    subMeta: currentUser.batchId || currentUser.cohort || 'Academy account',
+  };
 
   const handleLinkClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
@@ -233,11 +200,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
   };
 
   const handleGlobalBack = () => {
-    if (typeof window !== 'undefined' && window.history.length > 1) {
-      window.history.back();
-    } else {
-      navigate('/login');
-    }
+    navigate(`/dashboard/${currentUser.role.toLowerCase()}`);
   };
 
   return (
@@ -417,11 +380,11 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
           <div className="flex items-center justify-between pt-1">
             <a
               href="/login"
-              onClick={(e) => handleLinkClick(e, '/login')}
+              onClick={(e) => { e.preventDefault(); signOut(); setMobileSidebarOpen(false); }}
               className="inline-flex items-center gap-2 text-sm font-medium text-[#9CA3AF] hover:text-[#F3F4F6] transition-colors"
             >
               <LogOut className="w-4 h-4 text-brand-champagne" />
-              <span>Sign Out (/login)</span>
+              <span>Sign Out</span>
             </a>
             <span className="font-mono text-xs text-[#3B82F6]">AY 2026–27</span>
           </div>
@@ -453,11 +416,11 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
           <div className="flex items-center gap-4">
             <button
               type="button"
-              onClick={() => navigate('/login')}
+              onClick={signOut}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#13161F] hover:border-brand-champagne border border-[#232734] text-xs font-medium text-[#9CA3AF] hover:text-[#F3F4F6] transition-colors"
             >
               <LogOut className="w-3.5 h-3.5 text-brand-champagne" />
-              <span>Switch Role / Sign Out</span>
+              <span>Sign Out</span>
             </button>
 
             <div className="flex items-center gap-2 text-xs font-medium text-[#9CA3AF] uppercase tracking-wider font-mono">

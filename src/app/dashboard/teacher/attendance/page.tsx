@@ -176,7 +176,7 @@ export const TeacherAttendancePage: React.FC = () => {
             type="button"
             onClick={() =>
               triggerToast(
-                `Saved today's attendance (${presentTotal} Present, ${absentTotal} Absent) to PostgreSQL.`
+                `Saved today's demo attendance (${presentTotal} Present, ${absentTotal} Absent) in this browser.`
               )
             }
             className="px-4 py-2 rounded-md bg-brand-champagne hover:bg-[#F1C48F] text-[#0A0B0E] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"

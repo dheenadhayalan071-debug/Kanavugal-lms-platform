@@ -1,4 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { load, save, GLOBAL_STORAGE_KEY, formatDateTime } from '../lib/storage';
+import { isDemoMode } from '../lib/supabase';
+import { useLms } from './LmsContext';
 import {
   GlobalAnnouncementRecord,
   ManagedUserApprovalRecord,
@@ -146,7 +149,6 @@ interface MockGlobalContextValue {
   ) => ParentStudentLinkRecord;
 }
 
-const GLOBAL_STATE_STORAGE_KEY = 'kanavugal_enterprise_global_ctx_v1';
 
 const MockGlobalContext = createContext<MockGlobalContextValue | undefined>(
   undefined
@@ -155,70 +157,17 @@ const MockGlobalContext = createContext<MockGlobalContextValue | undefined>(
 export const MockGlobalProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const [globalAnnouncements, setGlobalAnnouncements] = useState<
-    GlobalAnnouncementRecord[]
-  >(() => {
-    try {
-      const saved = localStorage.getItem(GLOBAL_STATE_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed.globalAnnouncements)) {
-          return parsed.globalAnnouncements;
-        }
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return INITIAL_GLOBAL_ANNOUNCEMENTS;
-  });
+  const { users, approveStudent, rejectStudent, linkChildToParent } = useLms();
+  const persisted = isDemoMode ? load<Record<string, unknown>>(GLOBAL_STORAGE_KEY, {}) : {};
+  const [globalAnnouncements, setGlobalAnnouncements] = useState<GlobalAnnouncementRecord[]>(isDemoMode ? (Array.isArray(persisted.globalAnnouncements) ? persisted.globalAnnouncements as GlobalAnnouncementRecord[] : INITIAL_GLOBAL_ANNOUNCEMENTS) : []);
 
-  const [userApprovals, setUserApprovals] = useState<
-    ManagedUserApprovalRecord[]
-  >(() => {
-    try {
-      const saved = localStorage.getItem(GLOBAL_STATE_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed.userApprovals)) {
-          return parsed.userApprovals;
-        }
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return INITIAL_USER_APPROVALS;
-  });
+  const [userApprovals, setUserApprovals] = useState<ManagedUserApprovalRecord[]>(isDemoMode ? (Array.isArray(persisted.userApprovals) ? persisted.userApprovals as ManagedUserApprovalRecord[] : INITIAL_USER_APPROVALS) : []);
 
-  const [parentStudentLinks, setParentStudentLinks] = useState<
-    ParentStudentLinkRecord[]
-  >(() => {
-    try {
-      const saved = localStorage.getItem(GLOBAL_STATE_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed.parentStudentLinks)) {
-          return parsed.parentStudentLinks;
-        }
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return INITIAL_PARENT_LINKS;
-  });
+  const [parentStudentLinks, setParentStudentLinks] = useState<ParentStudentLinkRecord[]>(isDemoMode ? (Array.isArray(persisted.parentStudentLinks) ? persisted.parentStudentLinks as ParentStudentLinkRecord[] : INITIAL_PARENT_LINKS) : []);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        GLOBAL_STATE_STORAGE_KEY,
-        JSON.stringify({
-          globalAnnouncements,
-          userApprovals,
-          parentStudentLinks,
-        })
-      );
-    } catch {
-      // ignore storage errors
-    }
+    if (!isDemoMode) return;
+    save(GLOBAL_STORAGE_KEY, { globalAnnouncements, userApprovals, parentStudentLinks });
   }, [globalAnnouncements, userApprovals, parentStudentLinks]);
 
   const pushGlobalAnnouncement = (payload: {
@@ -232,7 +181,7 @@ export const MockGlobalProvider: React.FC<{ children: React.ReactNode }> = ({
       title: payload.title.trim(),
       message: payload.message.trim(),
       targetBranches: payload.targetBranches,
-      publishedAt: 'Just now',
+      publishedAt: formatDateTime(),
     };
     setGlobalAnnouncements((prev) =>
       prependGlobalAnnouncement(prev, {
@@ -250,6 +199,12 @@ export const MockGlobalProvider: React.FC<{ children: React.ReactNode }> = ({
     id: string,
     nextStatus: 'APPROVED' | 'SUSPENDED'
   ) => {
+    const account = userApprovals.find((item) => item.id === id);
+    const accountUser = account ? users.find((item) => item.email.toLowerCase() === account.email.toLowerCase()) : undefined;
+    if (accountUser) {
+      if (nextStatus === 'APPROVED') approveStudent(accountUser.id, accountUser.branchId || 'br_sbo', accountUser.batchId || 'batch_sbo_neet', accountUser.assignedTeacherName || 'Academy Faculty');
+      else rejectStudent(accountUser.id);
+    }
     setUserApprovals((prev) => updateManagedUserStatus(prev, id, nextStatus));
   };
 
@@ -257,15 +212,19 @@ export const MockGlobalProvider: React.FC<{ children: React.ReactNode }> = ({
     parentId: string,
     studentId: string
   ): ParentStudentLinkRecord => {
+    const parent = users.find((user) => user.id === parentId.trim());
+    const student = users.find((user) => user.id === studentId.trim());
+    if (!parent || parent.role !== 'PARENT' || !student || student.role !== 'STUDENT') throw new Error('Choose an existing parent and student account.');
+    linkChildToParent(parent.id, student.id);
     const newRow: ParentStudentLinkRecord = {
       id: `lnk_${Date.now()}`,
-      parentId: parentId.trim().toUpperCase(),
-      parentName: 'Muthukumar Perumal',
-      studentId: studentId.trim().toUpperCase(),
-      studentName: 'Pranav Muthukumar',
-      batchCode: 'SBO-NEET-2027',
+      parentId: parent.id,
+      parentName: parent.name,
+      studentId: student.id,
+      studentName: student.name,
+      batchCode: student.batchId || 'Unassigned',
       relationship: 'Parent / Guardian',
-      linkedAt: 'Just now',
+      linkedAt: formatDateTime(),
     };
     setParentStudentLinks((prev) => [newRow, ...prev]);
     return newRow;

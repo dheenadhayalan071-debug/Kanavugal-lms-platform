@@ -102,7 +102,7 @@ export interface Module {
   videoUrl: string;
   youtubeEmbedId?: string;
   pdfTitle: string;
-  pdfStoragePath: string; // Supabase Storage bucket path
+  pdfStoragePath: string; // Planned storage location; no file provider is connected in the demo
   pdfSizeLabel: string;
   content: string;
   courseId: string;

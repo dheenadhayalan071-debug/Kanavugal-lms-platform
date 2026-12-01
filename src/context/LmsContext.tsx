@@ -33,6 +33,9 @@ import {
   SEED_SUBMISSIONS,
   SEED_USERS,
 } from '../data/mockDatabase';
+import { load, save, LMS_STORAGE_KEY, formatDateTime, formatDate } from '../lib/storage';
+import { createSession, destroySession, readSession, DEMO_PASSWORD } from '../lib/auth';
+import { isDemoMode, isLiveBackendConfigured, supabase } from '../lib/supabase';
 import {
   approveStudentAccount,
   enrollUserInCourse,
@@ -46,7 +49,6 @@ interface LmsContextValue {
   currentPath: string;
   navigate: (path: string) => void;
   mockRole: MockRole;
-  switchMockRole: (role: MockRole, shouldNavigate?: boolean) => void;
   currentUser: User;
   users: User[];
   branches: Branch[];
@@ -62,8 +64,9 @@ interface LmsContextValue {
   enrollments: Enrollment[];
   progress: Progress[];
   isAuthenticated: boolean;
-  signInWithEmail: (email: string, name?: string, role?: Role) => void;
-  signInAsDemoUser: (userId: string) => void;
+  authLoading: boolean;
+  authMode: 'demo' | 'live' | 'unconfigured';
+  signInWithEmail: (email: string, password: string, role: Role) => Promise<boolean>;
   registerStudentSelf: (payload: {
     name: string;
     email: string;
@@ -80,6 +83,7 @@ interface LmsContextValue {
     branchId: string;
     batchId?: string;
   }) => void;
+  rejectStudent: (studentId: string) => void;
   approveStudent: (
     studentId: string,
     branchId: string,
@@ -130,9 +134,44 @@ interface LmsContextValue {
   resetDemoState: () => void;
 }
 
-const STORAGE_KEY = 'kanavugal_lms_final_v2';
 
 const LmsContext = createContext<LmsContextValue | undefined>(undefined);
+
+const EMPTY_USER: User = {
+  id: '',
+  email: '',
+  name: '',
+  role: Role.STUDENT,
+  approvalStatus: ApprovalStatus.PENDING_APPROVAL,
+};
+
+function mapLiveProfile(profile: {
+  id: string;
+  email: string;
+  full_name: string | null;
+  phone: string | null;
+  role: string;
+  status: string;
+  branch_id: string | null;
+  class_level: string | null;
+}): User {
+  const roles = Object.values(Role) as string[];
+  const role = roles.includes(profile.role) ? profile.role as Role : Role.STUDENT;
+  return {
+    id: profile.id,
+    email: profile.email,
+    name: profile.full_name ?? '',
+    phone: profile.phone ?? undefined,
+    role,
+    approvalStatus: profile.status === 'APPROVED'
+      ? ApprovalStatus.APPROVED
+      : profile.status === 'PENDING'
+        ? ApprovalStatus.PENDING_APPROVAL
+        : ApprovalStatus.REJECTED,
+    branchId: profile.branch_id ?? undefined,
+    classGrade: profile.class_level ?? undefined,
+  };
+}
 
 export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
@@ -142,6 +181,11 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
     const full = (window.location.pathname || '/') + (window.location.search || '');
     return full;
   });
+
+  const persisted = isDemoMode ? load<Record<string, unknown>>(LMS_STORAGE_KEY, {}) : {};
+  const savedUsers = isDemoMode && Array.isArray(persisted.users) ? persisted.users as User[] : [];
+  const savedSession = isDemoMode ? readSession() : null;
+  const sessionUser = savedSession ? savedUsers.find((u) => u.id === savedSession.userId) : undefined;
 
   const [mockRole, setMockRole] = useState<MockRole>(() => {
     if (typeof window !== 'undefined') {
@@ -153,63 +197,110 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
     return 'STUDENT';
   });
 
-  const [users, setUsers] = useState<User[]>(SEED_USERS);
-  const [currentUserId, setCurrentUserId] = useState<string>(SEED_USERS[0].id);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(true);
-  const [branches, setBranches] = useState<Branch[]>(SEED_BRANCHES);
-  const [batches] = useState<Batch[]>(SEED_BATCHES);
-  const [courses] = useState<Course[]>(SEED_COURSES);
-  const [modules, setModules] = useState<Module[]>(SEED_MODULES);
-  const [liveClasses, setLiveClasses] =
-    useState<LiveClassSession[]>(SEED_LIVE_CLASSES);
-  const [questions, setQuestions] = useState<QuestionItem[]>(SEED_QUESTIONS);
-  const [exams, setExams] = useState<Exam[]>(SEED_EXAMS);
-  const [submissions, setSubmissions] =
-    useState<ExamSubmission[]>(SEED_SUBMISSIONS);
-  const [feeRecords, setFeeRecords] =
-    useState<OfflineFeeRecord[]>(SEED_FEE_RECORDS);
-  const [announcements, setAnnouncements] =
-    useState<AnnouncementItem[]>(SEED_ANNOUNCEMENTS);
+  const persistedArray = <T,>(key: string, fallback: T[]): T[] => isDemoMode && Array.isArray(persisted[key]) ? persisted[key] as T[] : (isDemoMode ? fallback : []);
+  const [users, setUsers] = useState<User[]>(savedUsers);
+  const [currentUserId, setCurrentUserId] = useState<string>(sessionUser?.id ?? '');
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(Boolean(sessionUser));
+  const [authLoading, setAuthLoading] = useState<boolean>(isLiveBackendConfigured);
+  const [branches, setBranches] = useState<Branch[]>(persistedArray('branches', SEED_BRANCHES));
+  const [batches] = useState<Batch[]>(isDemoMode ? SEED_BATCHES : []);
+  const [courses] = useState<Course[]>(isDemoMode ? SEED_COURSES : []);
+  const [modules, setModules] = useState<Module[]>(persistedArray('modules', SEED_MODULES));
+  const [liveClasses, setLiveClasses] = useState<LiveClassSession[]>(persistedArray('liveClasses', SEED_LIVE_CLASSES));
+  const [questions, setQuestions] = useState<QuestionItem[]>(persistedArray('questions', SEED_QUESTIONS));
+  const [exams, setExams] = useState<Exam[]>(persistedArray('exams', SEED_EXAMS));
+  const [submissions, setSubmissions] = useState<ExamSubmission[]>(persistedArray('submissions', SEED_SUBMISSIONS));
+  const [feeRecords, setFeeRecords] = useState<OfflineFeeRecord[]>(persistedArray('feeRecords', SEED_FEE_RECORDS));
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>(persistedArray('announcements', SEED_ANNOUNCEMENTS));
+  const [enrollments, setEnrollments] = useState<Enrollment[]>(persistedArray('enrollments', SEED_ENROLLMENTS));
+  const [progress, setProgress] = useState<Progress[]>(persistedArray('progress', SEED_PROGRESS));
 
-  const [enrollments, setEnrollments] = useState<Enrollment[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed.enrollments)) return parsed.enrollments;
-      }
-    } catch {
-      // ignore
-    }
-    return SEED_ENROLLMENTS;
-  });
-
-  const [progress, setProgress] = useState<Progress[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed.progress)) return parsed.progress;
-      }
-    } catch {
-      // ignore
-    }
-    return SEED_PROGRESS;
-  });
-
-  const currentUser =
-    users.find((u) => u.id === currentUserId) ?? users[0];
+  const currentUser = users.find((u) => u.id === currentUserId) ?? (isDemoMode ? users[0] ?? EMPTY_USER : EMPTY_USER);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ enrollments, progress })
-      );
-    } catch {
-      // ignore
+    if (!isDemoMode) return;
+    save(LMS_STORAGE_KEY, {
+      users, branches, modules, liveClasses, questions, exams, submissions,
+      feeRecords, announcements, enrollments, progress,
+    });
+  }, [users, branches, modules, liveClasses, questions, exams, submissions,
+      feeRecords, announcements, enrollments, progress]);
+
+  const hydrateLiveProfile = async (userId: string): Promise<User | null> => {
+    if (!supabase) return null;
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('id,email,full_name,phone,role,status,branch_id,class_level')
+      .eq('id', userId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return null;
+    const profile = mapLiveProfile(data);
+    setUsers([profile]);
+    setCurrentUserId(profile.id);
+    setMockRole(profile.role);
+    setIsAuthenticated(true);
+    return profile;
+  };
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthLoading(false);
+      return;
     }
-  }, [enrollments, progress]);
+    let active = true;
+    const applySession = async (userId: string | null) => {
+      if (!active) return;
+      setAuthLoading(true);
+      if (!userId) {
+        setUsers([]);
+        setCurrentUserId('');
+        setIsAuthenticated(false);
+        setAuthLoading(false);
+        return;
+      }
+      try {
+        const profile = await hydrateLiveProfile(userId);
+        if (!active) return;
+        if (!profile) {
+          setUsers([]);
+          setCurrentUserId('');
+          setIsAuthenticated(false);
+        }
+      } catch (error) {
+        console.error('Unable to load the authenticated LMS profile.', error);
+        if (active) {
+          setUsers([]);
+          setCurrentUserId('');
+          setIsAuthenticated(false);
+        }
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    };
+
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (error) throw error;
+      return applySession(data.session?.user.id ?? null);
+    }).catch((error) => {
+      console.error('Unable to restore the Supabase session.', error);
+      if (active) {
+        setUsers([]);
+        setCurrentUserId('');
+        setIsAuthenticated(false);
+        setAuthLoading(false);
+      }
+    });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      void Promise.resolve().then(() => applySession(session?.user.id ?? null));
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -240,60 +331,45 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
 
-  const switchMockRole = (role: MockRole, shouldNavigate = true) => {
-    setMockRole(role);
-    if (shouldNavigate) {
-      const targetRoute = `/dashboard/${role.toLowerCase()}`;
-      window.history.pushState({}, '', targetRoute);
-      setCurrentPath(targetRoute);
-      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-    }
-  };
-
-  const signInWithEmail = (
+  const signInWithEmail = async (
     email: string,
-    name?: string,
+    password: string,
     role: Role = Role.STUDENT
-  ) => {
-    const normalized = email.trim().toLowerCase();
-    const existing = users.find((u) => u.email.toLowerCase() === normalized);
-    if (existing) {
-      setCurrentUserId(existing.id);
+  ): Promise<boolean> => {
+    if (isDemoMode) {
+      const normalized = email.trim().toLowerCase();
+      const found = users.find((u) => u.email.toLowerCase() === normalized);
+      if (!found || password !== DEMO_PASSWORD || found.role !== role) return false;
+      if (found.approvalStatus !== ApprovalStatus.APPROVED) return false;
+      setCurrentUserId(found.id);
+      setMockRole(found.role);
       setIsAuthenticated(true);
-      navigate('/dashboard');
-      return;
+      createSession(found.id, found.email, found.role);
+      navigate(`/dashboard/${found.role.toLowerCase()}`);
+      return true;
     }
 
-    const derivedName =
-      name?.trim() ||
-      normalized
-        .split('@')[0]
-        .replace(/[._-]/g, ' ')
-        .replace(/\b\w/g, (l) => l.toUpperCase());
-
-    const newUser: User = {
-      id: `usr_${Date.now()}`,
-      email: normalized,
-      name: derivedName,
-      role,
-      approvalStatus: ApprovalStatus.APPROVED,
-      programme: 'JEE Preparation',
-      classGrade: 'Class 12',
-      branchId: 'br_sbo',
-      batchId: 'batch_sbo_jee',
-      assignedTeacherName: 'Dr. Ananya Velu',
-      attendancePct: 100,
-      cohort: 'SBO-JEE-2027-ALPHA',
-    };
-
-    setUsers((prev) => [...prev, newUser]);
-    setCurrentUserId(newUser.id);
-    setEnrollments((prev) => [
-      ...prev,
-      { userId: newUser.id, courseId: 'crs_fullstack_01' },
-    ]);
-    setIsAuthenticated(true);
-    navigate('/dashboard');
+    if (!supabase) return false;
+    try {
+      setAuthLoading(true);
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim().toLowerCase(),
+        password,
+      });
+      if (error || !data.user) return false;
+      const profile = await hydrateLiveProfile(data.user.id);
+      if (!profile) {
+        await supabase.auth.signOut();
+        return false;
+      }
+      navigate(`/dashboard/${profile.role.toLowerCase()}`);
+      return true;
+    } catch (error) {
+      console.error('Supabase sign-in failed.', error);
+      return false;
+    } finally {
+      setAuthLoading(false);
+    }
   };
 
   const registerStudentSelf = (payload: {
@@ -318,8 +394,6 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
       school: 'Self-Registered Applicant',
     };
     setUsers((prev) => [newStudent, ...prev]);
-    setCurrentUserId(newStudent.id);
-    setIsAuthenticated(true);
     return newStudent;
   };
 
@@ -371,6 +445,10 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
     setEnrollments((prev) =>
       enrollUserInCourse(prev, studentId, matchingCourse.id)
     );
+  };
+
+  const rejectStudent = (studentId: string) => {
+    setUsers((prev) => prev.map((user) => user.id === studentId ? { ...user, approvalStatus: ApprovalStatus.REJECTED } : user));
   };
 
   const linkChildToParent = (parentId: string, studentId: string) => {
@@ -435,19 +513,15 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
     markedForReview: string[],
     timeSpentSeconds: Record<string, number>
   ): ExamSubmission => {
-    const exam = exams.find((e) => e.id === examId) ?? exams[0];
-    const examQuestions = questions.filter((q) =>
-      exam.questionIds.includes(q.id)
-    );
-
-    const hasDescriptive = examQuestions.some((q) => q.type === 'DESCRIPTIVE');
-    const defaultDescriptiveCredit = hasDescriptive ? 7 : 0;
+    const exam = exams.find((e) => e.id === examId);
+    if (!exam) throw new Error('Exam not found.');
+    const examQuestions = questions.filter((q) => exam.questionIds.includes(q.id));
 
     const evalResult = evaluateExamSubmission(
       examQuestions,
       answers,
       timeSpentSeconds,
-      defaultDescriptiveCredit
+      0
     );
 
     const newSubmission: ExamSubmission = {
@@ -460,12 +534,11 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
       timeSpentSeconds,
       mcqScore: evalResult.mcqScore,
       descriptiveScore: evalResult.descriptiveScore,
-      descriptiveEvaluated: true,
+      descriptiveEvaluated: !examQuestions.some((q) => q.type === 'DESCRIPTIVE'),
       totalScore: evalResult.totalScore,
       maxScore: evalResult.maxScore,
       accuracyPct: evalResult.accuracyPct,
-      submittedAt: 'Just Now · 31 Oct 2026',
-      previousAttemptPct: 72,
+      submittedAt: formatDateTime(),
     };
 
     setSubmissions((prev) => {
@@ -482,14 +555,18 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
     submissionId: string,
     descriptiveScore: number
   ) => {
+    const target = submissions.find((s) => s.id === submissionId);
+    if (!target || !Number.isFinite(descriptiveScore)) return;
+    const maxDescriptive = questions.filter((q) => q.type === 'DESCRIPTIVE' && exams.find((e) => e.id === target.examId)?.questionIds.includes(q.id)).reduce((sum, q) => sum + q.positiveMarks, 0);
+    const boundedScore = Math.max(0, Math.min(maxDescriptive, descriptiveScore));
     setSubmissions((prev) =>
       prev.map((sub) =>
         sub.id === submissionId
           ? {
               ...sub,
-              descriptiveScore,
+              descriptiveScore: boundedScore,
               descriptiveEvaluated: true,
-              totalScore: sub.mcqScore + descriptiveScore,
+              totalScore: sub.mcqScore + boundedScore,
             }
           : sub
       )
@@ -509,6 +586,15 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
     content: string;
     durationMinutes: number;
   }) => {
+    if (!courses.some((course) => course.id === payload.courseId)) throw new Error('Select a valid course.');
+    let safeVideoUrl = '';
+    if (payload.videoUrl.trim()) {
+      let parsedUrl: URL;
+      try { parsedUrl = new URL(payload.videoUrl.trim()); } catch { throw new Error('Enter a valid absolute media URL.'); }
+      if (!['https:', 'http:'].includes(parsedUrl.protocol)) throw new Error('Media URL must use HTTP or HTTPS.');
+      safeVideoUrl = parsedUrl.toString();
+    }
+    const safePdfTitle = payload.pdfTitle.trim().replace(/[\\/\0]/g, '').replace(/\.\./g, '').replace(/[^a-zA-Z0-9._ ()-]/g, '').slice(0, 120) || 'Lecture_Notes.pdf';
     const courseMods = modules.filter((m) => m.courseId === payload.courseId);
     const nextPos = courseMods.length + 1;
     const newMod: Module = {
@@ -517,9 +603,9 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
       title: `0${nextPos}. ${payload.title}`,
       position: nextPos,
       videoSourceType: payload.videoSourceType,
-      videoUrl: payload.videoUrl,
-      pdfTitle: payload.pdfTitle,
-      pdfStoragePath: `supabase://kanavugal-storage/uploads/${payload.pdfTitle}`,
+      videoUrl: safeVideoUrl,
+      pdfTitle: safePdfTitle,
+      pdfStoragePath: `demo-storage/uploads/${encodeURIComponent(safePdfTitle)}`,
       pdfSizeLabel: '2.5 MB · Uploaded PDF',
       content: payload.content,
       durationMinutes: payload.durationMinutes,
@@ -536,6 +622,7 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
     additionalAmount: number,
     mode: OfflineFeeRecord['paymentMode']
   ) => {
+    if (!Number.isFinite(additionalAmount) || additionalAmount <= 0) return;
     setFeeRecords((prev) =>
       prev.map((rec) => {
         if (rec.id !== feeId) return rec;
@@ -551,7 +638,7 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
               ? 'PAID_OFFLINE'
               : 'PARTIAL_OFFLINE',
           paymentMode: mode,
-          lastPaymentDate: '31 Oct 2026',
+          lastPaymentDate: formatDate(),
         };
       })
     );
@@ -563,21 +650,16 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
     const created: AnnouncementItem = {
       ...payload,
       id: `ann_${Date.now()}`,
-      createdAt: '31 Oct 2026 · Just Now',
+      createdAt: formatDateTime(),
     };
     setAnnouncements((prev) => [created, ...prev]);
   };
 
-  const signInAsDemoUser = (userId: string) => {
-    const found = users.find((u) => u.id === userId);
-    if (found) {
-      setCurrentUserId(found.id);
-      setIsAuthenticated(true);
-      navigate('/dashboard');
-    }
-  };
-
   const signOut = () => {
+    if (supabase) void supabase.auth.signOut();
+    destroySession();
+    setUsers(isDemoMode ? SEED_USERS : []);
+    setCurrentUserId('');
     setIsAuthenticated(false);
     navigate('/login');
   };
@@ -618,13 +700,12 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
     setAnnouncements(SEED_ANNOUNCEMENTS);
     setEnrollments(SEED_ENROLLMENTS);
     setProgress(SEED_PROGRESS);
-    setCurrentUserId(SEED_USERS[0].id);
-    setIsAuthenticated(true);
+    setCurrentUserId('');
+    setIsAuthenticated(false);
+    destroySession();
     try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // ignore
-    }
+      localStorage.removeItem(LMS_STORAGE_KEY);
+    } catch { /* ignore */ }
   };
 
   return (
@@ -633,7 +714,6 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
         currentPath,
         navigate,
         mockRole,
-        switchMockRole,
         currentUser,
         users,
         branches,
@@ -649,11 +729,13 @@ export const LmsProvider: React.FC<{ children: React.ReactNode }> = ({
         enrollments,
         progress,
         isAuthenticated,
+        authLoading,
+        authMode: isDemoMode ? 'demo' : isLiveBackendConfigured ? 'live' : 'unconfigured',
         signInWithEmail,
-        signInAsDemoUser,
         registerStudentSelf,
         createAccountByAdmin,
         approveStudent,
+        rejectStudent,
         linkChildToParent,
         addBranch,
         addQuestionToBank,

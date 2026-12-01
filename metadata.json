@@ -1,6 +1,6 @@
 {
   "name": "Kanavugal Academy",
-  "description": "A Cyber-Brutalist Learning Management System (LMS) for high school student builders mastering full-stack systems, embedded hardware, and distributed protocols.",
+  "description": "Browser-based demo LMS for Kanavugal Academy classes 6\u201312, NEET UG, and JEE preparation. It has no connected backend or production authentication.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

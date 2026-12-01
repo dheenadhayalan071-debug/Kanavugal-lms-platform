@@ -112,9 +112,9 @@ export const StudentRankComparisonChart: React.FC = () => {
                 fontWeight: 700,
                 marginBottom: '4px',
               }}
-              formatter={(value: number, name: string) => [
-                `Rank #${value}`,
-                name,
+              formatter={(value, name) => [
+                `Rank #${value ?? '—'}`,
+                String(name),
               ]}
             />
             <Legend

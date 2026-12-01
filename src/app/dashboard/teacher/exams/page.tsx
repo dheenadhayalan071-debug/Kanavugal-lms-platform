@@ -232,7 +232,7 @@ export const TeacherExamsPage: React.FC = () => {
                   Question Paper (PDF) & Question Bank Builder
                 </span>
                 <span className="font-mono text-[11px] text-[#3B82F6]">
-                  Supabase Storage
+                  Demo File Storage
                 </span>
               </div>
 

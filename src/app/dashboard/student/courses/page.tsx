@@ -109,8 +109,6 @@ const ZOOM_CLASSES = [
     subject: 'Physics',
     title: 'Live Doubt Clinic & NTA PYQ Marathon: Moving Charges & Cyclotron',
     chapterName: 'Moving Charges & Magnetism',
-    liveZoomMeetingId: '984 2110 4921',
-    liveZoomPasscode: 'KA2026',
     scheduledStartAt: 'Today · 06:00 PM IST',
     instructorName: 'Dr. Ananya Velu',
     courseId: 'crs_phy_12_01',
@@ -120,8 +118,6 @@ const ZOOM_CLASSES = [
     subject: 'Chemistry',
     title: 'Live Interactive Session: Kohlrausch Law & Conductometric Titrations',
     chapterName: 'Electrochemistry',
-    liveZoomMeetingId: '941 0293 8471',
-    liveZoomPasscode: 'CHEM12',
     scheduledStartAt: 'Tomorrow · 05:30 PM IST',
     instructorName: 'Prof. Raghavan Subramanian',
     courseId: 'crs_chem_12_02',
@@ -344,14 +340,7 @@ export const StudentCoursesPage: React.FC = () => {
 
                 <div className="pt-4 border-t border-[#232734] flex flex-wrap items-center justify-between gap-4">
                   <div className="font-mono text-xs md:text-sm text-[#9CA3AF]">
-                    Meeting ID:{' '}
-                    <span className="text-[#3B82F6]">
-                      {live.liveZoomMeetingId}
-                    </span>{' '}
-                    · Passcode:{' '}
-                    <span className="text-[#F3F4F6]">
-                      {live.liveZoomPasscode}
-                    </span>
+                    Meeting provider not configured in this demo.
                   </div>
 
                   <button

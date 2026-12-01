@@ -22,7 +22,7 @@ const INITIAL_CONTENT: PublishedContentItem[] = [
     type: 'LIVE_ZOOM',
     title: 'Biot-Savart Law & Cyclotron Resonance Doubt Clinic',
     batchCode: 'SBO-JEE-2027-A',
-    urlOrFile: 'https://zoom.us/j/98421104921',
+    urlOrFile: 'Meeting URL not configured',
     publishedAt: 'Today · 06:00 PM IST',
   },
   {
@@ -52,7 +52,7 @@ export const TeacherContentPage: React.FC = () => {
   const [zoomTopic, setZoomTopic] = useState(
     'Ampere Circuital Law & Solenoid Field Derivations'
   );
-  const [zoomUrl, setZoomUrl] = useState('https://zoom.us/j/98421104921');
+  const [zoomUrl, setZoomUrl] = useState('');
 
   // PDF / VOD upload form state
   const [uploadBatch, setUploadBatch] = useState('SBO-JEE-2027-A');
@@ -140,10 +140,10 @@ export const TeacherContentPage: React.FC = () => {
             <div className="flex items-center justify-between border-b border-[#232734] pb-3">
               <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#F3F4F6]">
                 <Radio className="w-4 h-4 text-brand-champagne" />
-                Paste Scheduled Zoom URL
+                Add External Meeting URL (Demo)
               </span>
-              <span className="font-mono text-xs text-[#3B82F6]">
-                Meeting ID: 984 2110 4921
+              <span className="font-mono text-xs text-[#9CA3AF]">
+                Meeting service not connected
               </span>
             </div>
 
@@ -178,7 +178,7 @@ export const TeacherContentPage: React.FC = () => {
 
               <div>
                 <label className="block text-xs text-[#9CA3AF] mb-1">
-                  Scheduled Zoom Join URL
+                  Demo meeting URL (optional)
                 </label>
                 <input
                   type="url"
@@ -193,7 +193,7 @@ export const TeacherContentPage: React.FC = () => {
 
             <div className="pt-2 flex items-center justify-between">
               <span className="font-mono text-xs text-[#9CA3AF]">
-                Passcode: <strong className="text-[#F3F4F6]">KA2026</strong>
+                Meeting passcodes are never stored in this browser demo.
               </span>
               <button
                 type="submit"
@@ -216,7 +216,7 @@ export const TeacherContentPage: React.FC = () => {
                 Upload PDF Material / Recorded VOD
               </span>
               <span className="font-mono text-xs text-[#3B82F6]">
-                Supabase Storage
+                Demo File Storage
               </span>
             </div>
 
@@ -273,7 +273,7 @@ export const TeacherContentPage: React.FC = () => {
               <div>
                 <label className="block text-xs text-[#9CA3AF] mb-1">
                   {uploadType === 'PDF_MATERIAL'
-                    ? 'PDF Filename (Supabase Storage)'
+                    ? 'PDF Filename (Demo File Storage)'
                     : 'YouTube Unlisted / HLS Stream URL'}
                 </label>
                 <input

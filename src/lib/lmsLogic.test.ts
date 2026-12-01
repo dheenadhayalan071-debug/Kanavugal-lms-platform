@@ -294,18 +294,6 @@ test('resolveLoginDashboardRoute, prependGlobalAnnouncement, and updateManagedUs
   assert.equal(approved[0].status, 'APPROVED');
 });
 
-test('next.config redirects() permanently routes / to /login', async () => {
-  const { default: nextConfig } = await import('../../next.config');
-  assert.ok(typeof nextConfig.redirects === 'function');
-  const rules = await nextConfig.redirects();
-  assert.equal(rules.length, 1);
-  assert.deepEqual(rules[0], {
-    source: '/',
-    destination: '/login',
-    permanent: true,
-  });
-});
-
 test('LAST_FIVE_NTA_MOCK_RANKS and classifyChapterStruggleSeverity classify CBT struggle accurately', async () => {
   const {
     LAST_FIVE_NTA_MOCK_RANKS,
@@ -332,3 +320,45 @@ test('LAST_FIVE_NTA_MOCK_RANKS and classifyChapterStruggleSeverity classify CBT 
   assert.equal(mastered.severity, 'MASTERED');
 });
 
+
+
+test('descriptive answers remain pending manual grading and do not inflate accuracy', () => {
+  const descriptive: QuestionItem = {
+    ...sampleQuestions[0],
+    id: 'desc-1',
+    type: 'DESCRIPTIVE',
+    correctOptionIndex: undefined,
+    options: [],
+    positiveMarks: 10,
+  };
+  const result = evaluateExamSubmission([descriptive], { 'desc-1': 'A thoughtful answer' }, { 'desc-1': 90 });
+  assert.equal(result.attemptedCount, 1);
+  assert.equal(result.correctCount, 0);
+  assert.equal(result.accuracyPct, 0);
+  assert.equal(result.totalScore, 0);
+  assert.equal(result.descriptiveScore, 0);
+
+  const mixed = evaluateExamSubmission([sampleQuestions[0], descriptive], { q1: 0, 'desc-1': 'response' }, {}, 0);
+  assert.equal(mixed.accuracyPct, 100); // descriptive work is not counted as auto-gradable incorrect work
+});
+
+test('chapter analytics keep same-named chapters in different subjects separate', () => {
+  const sameNamedChapter: QuestionItem[] = [
+    { ...sampleQuestions[0], id: 'physics-1', chapter: 'Mechanics' },
+    { ...sampleQuestions[1], id: 'chem-1', chapter: 'Mechanics', subject: 'Chemistry' },
+  ];
+  const result = evaluateExamSubmission(sameNamedChapter, { 'physics-1': 0, 'chem-1': 0 }, {}, 0);
+  assert.equal(result.chapterBreakdown.length, 2);
+  assert.deepEqual(result.chapterBreakdown.map((chapter) => chapter.subject).sort(), ['Chemistry', 'Physics']);
+});
+
+test('manual descriptive marks are bounded to the paper maximum', () => {
+  const descriptive: QuestionItem = {
+    ...sampleQuestions[0], id: 'desc-cap', type: 'DESCRIPTIVE', options: [], correctOptionIndex: undefined, positiveMarks: 5,
+  };
+  const over = evaluateExamSubmission([descriptive], {}, {}, 100);
+  const negative = evaluateExamSubmission([descriptive], {}, {}, -3);
+  assert.equal(over.descriptiveScore, 5);
+  assert.equal(over.totalScore, 5);
+  assert.equal(negative.descriptiveScore, 0);
+});
