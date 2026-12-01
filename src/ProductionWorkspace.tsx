@@ -498,27 +498,49 @@ function ExamsPage({ profile }: { profile: UserProfile }) {
       setImportingPdf(false);
     }
   };
+  const availableExamBatches = batches.filter((batch) => profile.role === Role.ADMIN || batch.lead_teacher_id === profile.id);
   const createExam = async (event: React.FormEvent) => {
-    event.preventDefault(); if (!supabase) return;
-    if (!form.batch_id) { setError('Select the batch that should receive this exam.'); return; }
+    event.preventDefault(); setError(''); setSuccess('');
+    if (!supabase) { setError('Secure database connection is unavailable. Refresh the page or contact the administrator.'); return; }
+    if (!form.title.trim()) { setError('Enter an exam title.'); return; }
+    if (form.title.trim().length > 160) { setError('Exam title must be 160 characters or fewer.'); return; }
+    if (!form.batch_id) { setError(profile.role === Role.TEACHER ? 'Choose one of your assigned batches. If the batch is missing, ask the administrator to assign you as its lead teacher.' : 'Select the batch that should receive this exam.'); return; }
+    if (!Number.isInteger(Number(form.duration_minutes)) || Number(form.duration_minutes) < 1 || Number(form.duration_minutes) > 300) { setError('Exam duration must be between 1 and 300 minutes.'); return; }
+    if (form.questions.length < 1 || form.questions.length > 100) { setError('An exam must contain between 1 and 100 questions.'); return; }
     const questionsInput = form.questions.map((question) => {
       const correctAnswer = question.options[question.correct_index]?.trim() ?? '';
       const options = question.options.map((value, index) => ({ label: String.fromCharCode(65 + index), value: value.trim() })).filter((option) => option.value);
       return { question_type: question.question_type, prompt: question.prompt.trim(), options: question.question_type === 'DESCRIPTIVE' ? [] : options, correct_answer: question.question_type === 'DESCRIPTIVE' ? null : correctAnswer, positive_marks: Number(question.positive_marks), negative_marks: question.question_type === 'DESCRIPTIVE' ? 0 : Number(question.negative_marks), subject: form.subject.trim(), chapter: form.chapter.trim() };
     });
-    const invalid = questionsInput.some((question, index) => !question.prompt || question.positive_marks <= 0 || (question.question_type === 'MCQ_SINGLE' && (question.options.length < 2 || !question.correct_answer || !question.options.some((option) => option.value === question.correct_answer))));
-    if (invalid) { setError('Every question needs a prompt and positive marks; MCQs also need options and a correct answer.'); return; }
-    setBusy(true); setError(''); setSuccess('');
-    const { error: createError } = await db.rpc('create_exam_bundle', {
-      exam_title: form.title.trim(), exam_description: form.description.trim(), exam_duration_minutes: Number(form.duration_minutes),
-      exam_scheduled_at: form.scheduled_at ? new Date(form.scheduled_at).toISOString() : null,
-      target_batch_id: form.batch_id, exam_questions_input: questionsInput,
-    });
-    setBusy(false);
-    if (createError) { console.error(createError); setError('Exam draft could not be created. Check your assigned batch and question details.'); return; }
-    setSuccess('Exam draft, assignments, and private answer keys created together. Publish when reviewed.');
-    setForm({ title: '', description: '', duration_minutes: 30, scheduled_at: '', subject: '', chapter: '', questions: [{ question_type: 'MCQ_SINGLE', prompt: '', options: ['', '', '', ''], correct_index: 0, positive_marks: 4, negative_marks: 1 }], batch_id: '' });
-    setImportedPdfName(''); setImportSummary(''); await refresh();
+    const invalidIndex = questionsInput.findIndex((question) => !question.prompt || !Number.isFinite(question.positive_marks) || question.positive_marks <= 0 || !Number.isFinite(question.negative_marks) || question.negative_marks < 0 || (question.question_type === 'MCQ_SINGLE' && (question.options.length < 2 || !question.correct_answer || !question.options.some((option) => option.value === question.correct_answer))));
+    if (invalidIndex >= 0) { setError(`Question ${invalidIndex + 1} needs a prompt and positive marks; multiple-choice questions also need 2–6 options and a selected correct answer.`); return; }
+    setBusy(true);
+    try {
+      const { error: createError } = await db.rpc('create_exam_bundle', {
+        exam_title: form.title.trim(), exam_description: form.description.trim(), exam_duration_minutes: Number(form.duration_minutes),
+        exam_scheduled_at: form.scheduled_at ? new Date(form.scheduled_at).toISOString() : null,
+        target_batch_id: form.batch_id, exam_questions_input: questionsInput,
+      });
+      if (createError) {
+        console.error('Exam draft creation failed.', createError);
+        const message = createError.message.toLowerCase();
+        if (createError.code === '42501' && message.includes('own active batches')) setError('Your teacher account is not assigned as lead teacher for this batch. Ask an administrator to assign you in Academy setup.');
+        else if (createError.code === '42501') setError('Only an approved administrator or teacher can create an exam. Check that your account is approved.');
+        else if (message.includes('active batch not found')) setError('The selected batch is inactive or unavailable. Refresh and choose an active batch.');
+        else if (message.includes('correct answer')) setError('A question’s selected correct answer must exactly match one of its non-empty options. Review the marked question and try again.');
+        else if (message.includes('multiple-choice question')) setError('Each multiple-choice question needs between 2 and 6 non-empty options.');
+        else setError(`Exam draft could not be saved: ${createError.message}`);
+        return;
+      }
+      setSuccess('Exam draft, assignments, and private answer keys created together. Review it, then publish from the exam list.');
+      setForm({ title: '', description: '', duration_minutes: 30, scheduled_at: '', subject: '', chapter: '', questions: [{ question_type: 'MCQ_SINGLE', prompt: '', options: ['', '', '', ''], correct_index: 0, positive_marks: 4, negative_marks: 1 }], batch_id: '' });
+      setImportedPdfName(''); setImportSummary(''); await refresh();
+    } catch (createError) {
+      console.error('Unexpected exam draft creation error.', createError);
+      setError('The exam draft could not be saved because the request failed. Check your connection and try again.');
+    } finally {
+      setBusy(false);
+    }
   };
   const setExamFlag = async (exam: Exam, field: 'is_published' | 'results_released', value: boolean) => {
     if (!supabase) return;
@@ -593,13 +615,14 @@ function ExamsPage({ profile }: { profile: UserProfile }) {
     {error && <div className="mb-4"><Banner>{error}</Banner></div>}{success && <div className="mb-4"><Banner success>{success}</Banner></div>}
     {isStaff && <details className={`${panel} mb-5`}><summary className="cursor-pointer font-semibold">Build a CBT exam</summary><p className="mt-2 text-sm text-[#9CA3AF]">Import a searchable question-bank PDF or enter questions manually. Review the parsed content, set the batch and schedule, save a draft, then publish when it is ready to conduct.</p>
       <section className="mt-4 rounded-lg border border-[#3A3E4B] bg-[#0D1016] p-4" aria-labelledby="pdf-import-title"><div className="flex items-start gap-3"><div className="rounded-lg bg-[#29252B] p-2 text-[#DCC09A]"><FileText className="h-5 w-5"/></div><div><h3 id="pdf-import-title" className="font-semibold">Import a question bank PDF</h3><p className="mt-1 text-sm leading-5 text-[#9CA3AF]">We’ll extract numbered questions and A–F choices into the CBT editor. The original PDF is processed in this browser and is not uploaded or stored.</p></div></div><label className="mt-4 block text-sm font-medium">Choose a searchable PDF<input className="mt-2 block w-full text-xs text-[#9CA3AF] file:mr-3 file:rounded-md file:border-0 file:bg-[#29252B] file:px-3 file:py-2 file:font-medium file:text-[#F3F4F6]" type="file" accept="application/pdf,.pdf" disabled={importingPdf || busy} onChange={(event) => { const file = event.target.files?.[0]; if (file) void importQuestionPdf(file); event.target.value = ''; }}/></label><p className="mt-2 text-xs leading-5 text-[#858D9D]">PDF only, maximum 25 MB and 300 pages. Scanned/image-only PDFs need OCR and are not supported yet. Import creates editable draft questions; it never publishes an exam automatically.</p>{importingPdf && <p role="status" className="mt-3 text-sm text-[#DCC09A]">Reading PDF and extracting questions…</p>}{importSummary && <div className="mt-3"><Banner success>{importedPdfName}: {importSummary}</Banner></div>}</section>
-      <form onSubmit={(event) => void createExam(event)} className="mt-4 space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2"><input className={input} required maxLength={160} placeholder="Exam title" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })}/><select className={input} required value={form.batch_id} onChange={(event) => setForm({ ...form, batch_id: event.target.value })}><option value="">Choose assigned batch…</option>{batches.filter((batch) => profile.role === Role.ADMIN || batch.lead_teacher_id === profile.id).map((batch) => <option key={batch.id} value={batch.id}>{batch.name} ({batch.code})</option>)}</select>
+      {availableExamBatches.length === 0 && <div className="mt-4"><Banner>{profile.role === Role.TEACHER ? 'No active batch is assigned to you as lead teacher. Ask an administrator to assign you to a batch in Academy setup before creating an exam.' : 'There are no active batches available. Create a branch and batch in Academy setup first.'}</Banner></div>}
+      <form noValidate onSubmit={(event) => void createExam(event)} className="mt-4 space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2"><input className={input} required maxLength={160} placeholder="Exam title" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })}/><select className={input} required value={form.batch_id} onChange={(event) => setForm({ ...form, batch_id: event.target.value })}><option value="">Choose assigned batch…</option>{availableExamBatches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name} ({batch.code})</option>)}</select>
       <input className={input} placeholder="Subject" value={form.subject} onChange={(event) => setForm({ ...form, subject: event.target.value })}/><input className={input} placeholder="Chapter (optional)" value={form.chapter} onChange={(event) => setForm({ ...form, chapter: event.target.value })}/><input className={input} type="number" min={1} max={300} required aria-label="Duration in minutes" value={form.duration_minutes} onChange={(event) => setForm({ ...form, duration_minutes: Number(event.target.value) })}/><input className={input} type="datetime-local" aria-label="Exam schedule" value={form.scheduled_at} onChange={(event) => setForm({ ...form, scheduled_at: event.target.value })}/></div>
       {form.questions.map((question, questionIndex) => <fieldset key={questionIndex} className="rounded-lg border border-[#2A2E39] p-4"><legend className="px-2 text-sm font-semibold">Question {questionIndex + 1}</legend><div className="grid gap-3 sm:grid-cols-2"><select className={input} value={question.question_type} onChange={(event) => setForm({ ...form, questions: form.questions.map((item, index) => index === questionIndex ? { ...item, question_type: event.target.value } : item) })}><option value="MCQ_SINGLE">Multiple choice</option><option value="DESCRIPTIVE">Descriptive answer</option></select><label className="space-y-1 text-sm">Marks<input className={input} type="number" min={0.5} step={0.5} value={question.positive_marks} onChange={(event) => setForm({ ...form, questions: form.questions.map((item, index) => index === questionIndex ? { ...item, positive_marks: Number(event.target.value) } : item) })}/></label><textarea className={`${input} sm:col-span-2`} required placeholder="Question prompt" value={question.prompt} onChange={(event) => setForm({ ...form, questions: form.questions.map((item, index) => index === questionIndex ? { ...item, prompt: event.target.value } : item) })}/>
       {question.question_type === 'MCQ_SINGLE' && <>{question.options.map((option, index) => <input key={index} className={input} placeholder={`Option ${String.fromCharCode(65 + index)}`} value={option} onChange={(event) => setForm({ ...form, questions: form.questions.map((item, questionIndex2) => questionIndex2 === questionIndex ? { ...item, options: item.options.map((value, optionIndex) => optionIndex === index ? event.target.value : value) } : item) })}/>)}<label className="space-y-1 text-sm">Correct option<select className={input} value={question.correct_index} onChange={(event) => setForm({ ...form, questions: form.questions.map((item, index) => index === questionIndex ? { ...item, correct_index: Number(event.target.value) } : item) })}><option value={-1}>Select correct answer…</option>{question.options.map((option, index) => <option key={index} value={index} disabled={!option.trim()}>{String.fromCharCode(65 + index)}{option.trim() ? ` · ${option}` : ' · empty'}</option>)}</select></label><label className="space-y-1 text-sm">Wrong-answer penalty<input className={input} type="number" min={0} step={0.25} value={question.negative_marks} onChange={(event) => setForm({ ...form, questions: form.questions.map((item, index) => index === questionIndex ? { ...item, negative_marks: Number(event.target.value) } : item) })}/></label></>}
       </div>{form.questions.length > 1 && <button type="button" className="mt-3 text-xs text-red-300 underline" onClick={() => setForm({ ...form, questions: form.questions.filter((_, index) => index !== questionIndex) })}>Remove question</button>}</fieldset>)}
-      <div className="flex flex-wrap gap-2"><button type="button" className={secondary} onClick={() => setForm({ ...form, questions: [...form.questions, { question_type: 'MCQ_SINGLE', prompt: '', options: ['', '', '', ''], correct_index: 0, positive_marks: 4, negative_marks: 1 }] })}>Add question</button><button className={button} disabled={busy}>Save exam draft</button></div>
+      <div className="flex flex-wrap gap-2"><button type="button" className={secondary} onClick={() => setForm({ ...form, questions: [...form.questions, { question_type: 'MCQ_SINGLE', prompt: '', options: ['', '', '', ''], correct_index: 0, positive_marks: 4, negative_marks: 1 }] })}>Add question</button><button className={button} disabled={busy || importingPdf}>{busy ? 'Saving draft…' : 'Save exam draft'}</button></div>
       <textarea className={input} rows={2} placeholder="Instructions (optional)" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })}/>
     </form></details>}
     {loading ? <Empty text="Loading exams…"/> : exams.length === 0 ? <Empty text="No exams are assigned or available yet."/> : <div className="grid gap-3">{exams.map((exam) => <article key={exam.id} className={`${panel} flex flex-wrap items-center justify-between gap-4`}><div><h3 className="font-semibold">{exam.title}</h3><p className="mt-1 text-sm text-[#9CA3AF]">{exam.description || 'Assessment'} · {exam.duration_minutes} min · {exam.total_marks} marks</p><p className="mt-1 text-xs text-[#8A91A0]">{exam.scheduled_at ? new Date(exam.scheduled_at).toLocaleString() : 'Date to be announced'} · {exam.is_published ? 'Published' : 'Draft'}{exam.results_released ? ' · Results released' : ''}</p></div><div className="flex flex-wrap gap-2">{isStaff ? <><button className={secondary} disabled={busy || exam.is_published} onClick={() => void setExamFlag(exam, 'is_published', true)}>Publish</button><button className={secondary} disabled={busy || !exam.is_published} onClick={() => void setExamFlag(exam, 'results_released', !exam.results_released)}>{exam.results_released ? 'Hide results' : 'Release results'}</button></> : exam.is_published && <>{exam.results_released && <button className={secondary} onClick={() => void readResult(exam)}>View result</button>}<button className={button} disabled={busy} onClick={() => void startAttempt(exam)}>Start / resume</button></>}</div></article>)}</div>}
