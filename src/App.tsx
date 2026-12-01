@@ -4,6 +4,8 @@
  */
 
 import React, { lazy, Suspense } from 'react';
+import ProductionApp from './ProductionApp';
+import { isLiveBackendConfigured } from './lib/supabase';
 import { LmsProvider, useLms } from './context/LmsContext';
 import { MockGlobalProvider } from './context/MockGlobalContext';
 const RootRedirectPage = lazy(() => import('./app/page').then((module) => ({ default: module.RootRedirectPage })));
@@ -200,6 +202,7 @@ const AppRouter: React.FC = () => {
 };
 
 export default function App() {
+  if (isLiveBackendConfigured) return <ProductionApp />;
   return (
     <LmsProvider>
       <MockGlobalProvider>

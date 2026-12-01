@@ -145,6 +145,7 @@ export default function ProductionApp() {
   if (path === '/auth/forgot-password') return <ForgotPasswordPage initialEmail={loginId.includes('@') ? loginId : ''} onBack={() => navigate('/login')} />;
 
   if (session && profile) {
+    const workspacePath = path === '/dashboard/parent/attendance' ? '/attendance' : path.startsWith('/dashboard') ? '/' : path;
     const approved = getProfileStatus(profile.status) === ApprovalStatus.APPROVED;
     if (path === '/admin') {
       if (profile.role !== Role.ADMIN || !approved) return <AppFrame><section className={`${PANEL_CLASS} mx-auto max-w-xl`}><h1 className="text-2xl font-bold">Administrator access required</h1><p className="mt-3 text-sm text-[#9CA3AF]">Only the approved academy administrator can manage accounts and class placements.</p><button className={`${BUTTON_CLASS} mt-5`} onClick={() => navigate('/')}>Return</button></section></AppFrame>;
@@ -156,7 +157,7 @@ export default function ProductionApp() {
       <p className="mt-3 text-sm leading-6 text-[#9CA3AF]">Your email is verified. An academy administrator must approve your account and assign your access before you can enter the LMS.</p>
       <button className="mt-6 rounded-md border border-[#3A3E4B] px-4 py-2 text-sm" onClick={() => void signOut()}>Sign out</button>
     </section></AppFrame>;
-    return <ProductionWorkspace profile={profile} path={path} onNavigate={navigate} onAdmin={() => navigate('/admin')} onSignOut={() => void signOut()} />;
+    return <ProductionWorkspace profile={profile} path={workspacePath} onNavigate={navigate} onAdmin={() => navigate('/admin')} onSignOut={() => void signOut()} />;
   }
 
   return <main className={`${APP_CLASS} flex flex-col items-center justify-center px-4 py-8`}>
@@ -395,6 +396,7 @@ function AdminConsole({ profile, onSignOut, onWorkspace }: { profile: LiveProfil
           <label className="block space-y-1 text-sm">Role<select className={INPUT_CLASS} value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}>{ASSIGNABLE_ROLES.map((role) => <option key={role} value={role}>{role === Role.STUDENT ? 'Student' : role === Role.TEACHER ? 'Teacher' : 'Parent / guardian'}</option>)}</select></label>
           <label className="block space-y-1 text-sm">Phone number <span className="text-xs text-[#8E95A4]">(optional; contact only)</span><input className={INPUT_CLASS} type="tel" maxLength={32} value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })}/></label>
           <label className="block space-y-1 text-sm">Branch<select className={INPUT_CLASS} value={form.branch_id} onChange={(event) => setForm({ ...form, branch_id: event.target.value })}><option value="">No branch assigned yet</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name} ({branch.code})</option>)}</select></label>
+          {form.role === Role.STUDENT && <p className="text-xs leading-5 text-[#8E95A4]">Branch assignment does not enrol the student in a batch. After creating the account, select a batch beside their account and click Enrol.</p>}
           {form.role === Role.STUDENT && <><label className="block space-y-1 text-sm">Class<input className={INPUT_CLASS} maxLength={40} placeholder="e.g. Class 12" value={form.class_level} onChange={(event) => setForm({ ...form, class_level: event.target.value })}/></label><label className="block space-y-1 text-sm">Study track<input className={INPUT_CLASS} maxLength={80} placeholder="e.g. NEET / JEE" value={form.academic_track} onChange={(event) => setForm({ ...form, academic_track: event.target.value })}/></label></>}
           <label className="block space-y-1 text-sm">Set password<input className={INPUT_CLASS} type="password" autoComplete="new-password" minLength={8} maxLength={72} required value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })}/></label>
           <label className="block space-y-1 text-sm">Confirm password<input className={INPUT_CLASS} type="password" autoComplete="new-password" minLength={8} maxLength={72} required value={form.confirm_password} onChange={(event) => setForm({ ...form, confirm_password: event.target.value })}/></label>
