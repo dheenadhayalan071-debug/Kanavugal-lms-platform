@@ -6,6 +6,8 @@ import {
   ArrowRight,
   ArrowLeft,
   GraduationCap,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { MockRole, useLms } from '../../context/LmsContext';
 import { Role } from '../../types/prisma';
@@ -26,6 +28,7 @@ export const LoginPage: React.FC = () => {
   const [selectedRole, setSelectedRole] = useState<MockRole>('STUDENT');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
 
   const handleSelectRole = (role: MockRole) => {
@@ -172,13 +175,22 @@ export const LoginPage: React.FC = () => {
               <Lock className="w-4 h-4 text-[#9CA3AF] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 id="login-password-input"
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required
                 value={password}
                 placeholder={authMode === 'demo' ? 'Enter demo passphrase' : 'Enter your password'}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-9 pr-3.5 py-2.5 rounded-md bg-[#0A0B0E] border border-[#232734] text-sm text-[#F3F4F6] focus:outline-none focus:border-brand-champagne"
+                className="w-full pl-9 pr-11 py-2.5 rounded-md bg-[#0A0B0E] border border-[#232734] text-sm text-[#F3F4F6] focus:outline-none focus:border-brand-champagne"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((visible) => !visible)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-[#9CA3AF] hover:text-[#F3F4F6] focus:outline-none focus:ring-2 focus:ring-brand-champagne"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+              </button>
             </div>
           </div>
 
