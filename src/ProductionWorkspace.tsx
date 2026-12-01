@@ -87,6 +87,7 @@ function Overview({ profile, onNavigate, onAdmin }: { profile: UserProfile; onNa
     modules: number; completedModules: number; studentExams: number; completedExams: number;
     branches: number; batches: number; createdPeople: number; approvedTeachers: number; placedLearners: number; linkedChildren: number;
   } | null>(null);
+  const [linkedLearners, setLinkedLearners] = useState<{ student_id: string; full_name: string; class_level: string | null; academic_track: string | null }[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const refresh = useCallback(async () => {
@@ -123,8 +124,15 @@ function Overview({ profile, onNavigate, onAdmin }: { profile: UserProfile; onNa
       const placedIds = new Set((enrollmentResult.data ?? []).map((row) => row.student_id));
       placedLearners = (profileResult.data ?? []).filter((person) => person.role === Role.STUDENT && person.status === 'APPROVED' && placedIds.has(person.id)).length;
     } else if (profile.role === Role.PARENT) {
-      const { data: links } = await db.from('parent_student_links').select('student_id').eq('parent_id', profile.id).eq('is_active', true);
-      linkedChildren = links?.length ?? 0;
+      const { data: linkedRows, error: linkedError } = await db.rpc('list_guardian_children');
+      if (linkedError) {
+        setLinkedLearners([]);
+        setLoadError('Linked student details could not be loaded. Ask the academy to verify the guardian link, then refresh.');
+      } else {
+        const learners = (linkedRows ?? []) as { student_id: string; full_name: string; class_level: string | null; academic_track: string | null }[];
+        setLinkedLearners(learners);
+        linkedChildren = learners.length;
+      }
     }
     if (coreError || moduleResult.error || progressResult.error || submissionResult.error) setLoadError('Some dashboard metrics could not be refreshed. Use Refresh to try again; available records are still protected by your role.');
     setData({
@@ -171,6 +179,7 @@ function Overview({ profile, onNavigate, onAdmin }: { profile: UserProfile; onNa
     {profile.status !== 'APPROVED' && <div className="mb-5"><Banner>Access is waiting for administrator approval. Your workspace is read-only until your account is approved.</Banner></div>}
     {loadError && <div className="mb-5"><Banner>{loadError}</Banner></div>}
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{quick.map((card) => { const Icon = card.icon; return <button key={card.label} onClick={() => onNavigate(card.path)} className={`${panel} text-left transition hover:-translate-y-0.5 hover:border-[#DCC09A] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#DCC09A]`}><div className="flex items-center justify-between"><Icon className="h-5 w-5 text-[#DCC09A]"/><span className="text-2xl font-bold">{loading ? '—' : card.count}</span></div><p className="mt-3 text-sm text-[#A7ADBB]">{card.label}</p><span className="mt-2 inline-flex items-center gap-1 text-xs text-[#DCC09A]">Open section <ArrowRight className="h-3 w-3"/></span></button>; })}</div>
+    {profile.role === Role.PARENT && <section className={`${panel} mt-5`} aria-labelledby="linked-learners-heading"><div><p className="text-xs font-mono uppercase tracking-widest text-[#DCC09A]">Parent access</p><h2 id="linked-learners-heading" className="mt-1 text-xl font-semibold">Linked student details</h2><p className="mt-1 text-sm text-[#9CA3AF]">Only learners linked to your verified guardian account are shown here.</p></div>{loading ? <p className="mt-4 text-sm text-[#9CA3AF]">Loading linked student details…</p> : linkedLearners.length ? <div className="mt-4 grid gap-3 sm:grid-cols-2">{linkedLearners.map((learner) => <article key={learner.student_id} className="rounded-lg border border-[#2A2E39] bg-[#0D1016] p-4"><h3 className="font-semibold">{learner.full_name || 'Student name not available'}</h3><dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm"><dt className="text-[#8F97A6]">Class</dt><dd>{learner.class_level || 'Not assigned'}</dd><dt className="text-[#8F97A6]">Study track</dt><dd>{learner.academic_track || 'Not assigned'}</dd></dl></article>)}</div> : <div className="mt-4 rounded-md border border-[#3A3E4B] bg-[#0D1016] p-3 text-sm text-[#A7ADBB]">No learner is linked to this guardian account yet. Ask the academy administrator to verify the relationship and create the guardian link.</div>}</section>}
     <div className="mt-5 grid gap-4 xl:grid-cols-[1.25fr_0.75fr]">
       <section className={panel} aria-labelledby="action-plan-title"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-mono uppercase tracking-widest text-[#DCC09A]">Action plan</p><h2 id="action-plan-title" className="mt-1 text-xl font-semibold">Your next steps</h2><p className="mt-1 text-sm text-[#9CA3AF]">These tasks update from your real academy records—not sample data.</p></div><span className="rounded-full border border-[#343A49] px-3 py-1 text-xs text-[#C8CDD6]">{loading ? 'Checking…' : `${doneCount} / ${tasks.length} done`}</span></div>
         <div className="mt-4 h-2 overflow-hidden rounded-full bg-[#272C37]" role="progressbar" aria-label="Dashboard action plan completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={loading ? 0 : progressPercent}><div className="h-full rounded-full bg-gradient-to-r from-[#CBA878] to-[#F0D5AC] transition-all duration-500" style={{ width: `${loading ? 0 : progressPercent}%` }}/></div>

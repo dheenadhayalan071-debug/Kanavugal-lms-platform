@@ -145,6 +145,7 @@ export default function ProductionApp() {
   if (path === '/auth/forgot-password') return <ForgotPasswordPage initialEmail={loginId.includes('@') ? loginId : ''} onBack={() => navigate('/login')} />;
 
   if (session && profile) {
+    const workspacePath = path === '/dashboard/parent/attendance' ? '/attendance' : path.startsWith('/dashboard') ? '/' : path;
     const approved = getProfileStatus(profile.status) === ApprovalStatus.APPROVED;
     if (path === '/admin') {
       if (profile.role !== Role.ADMIN || !approved) return <AppFrame><section className={`${PANEL_CLASS} mx-auto max-w-xl`}><h1 className="text-2xl font-bold">Administrator access required</h1><p className="mt-3 text-sm text-[#9CA3AF]">Only the approved academy administrator can manage accounts and class placements.</p><button className={`${BUTTON_CLASS} mt-5`} onClick={() => navigate('/')}>Return</button></section></AppFrame>;
@@ -156,7 +157,7 @@ export default function ProductionApp() {
       <p className="mt-3 text-sm leading-6 text-[#9CA3AF]">Your email is verified. An academy administrator must approve your account and assign your access before you can enter the LMS.</p>
       <button className="mt-6 rounded-md border border-[#3A3E4B] px-4 py-2 text-sm" onClick={() => void signOut()}>Sign out</button>
     </section></AppFrame>;
-    return <ProductionWorkspace profile={profile} path={path} onNavigate={navigate} onAdmin={() => navigate('/admin')} onSignOut={() => void signOut()} />;
+    return <ProductionWorkspace profile={profile} path={workspacePath} onNavigate={navigate} onAdmin={() => navigate('/admin')} onSignOut={() => void signOut()} />;
   }
 
   return <main className={`${APP_CLASS} flex flex-col items-center justify-center px-4 py-8`}>
