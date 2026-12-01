@@ -100,7 +100,7 @@ function Overview({ profile, onNavigate, onAdmin }: { profile: UserProfile; onNa
     const courses = courseResult.data ?? [];
     const courseIds = courses.map((course) => course.id);
     const [moduleResult, progressResult, submissionResult] = await Promise.all([
-      courseIds.length ? db.from('modules').select('id,course_id,is_published').in('course_id', courseIds) : Promise.resolve({ data: [], error: null }),
+      profile.role === Role.STUDENT && courseIds.length ? db.from('modules').select('id,course_id,is_published').in('course_id', courseIds) : Promise.resolve({ data: [], error: null }),
       profile.role === Role.STUDENT ? db.from('module_progress').select('module_id').eq('student_id', profile.id).eq('is_completed', true) : Promise.resolve({ data: [], error: null }),
       profile.role === Role.STUDENT ? db.from('exam_submissions').select('id,exam_id,status').eq('student_id', profile.id) : Promise.resolve({ data: [], error: null }),
     ]);
