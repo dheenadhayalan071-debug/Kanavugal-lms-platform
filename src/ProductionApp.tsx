@@ -24,7 +24,7 @@ interface Branch { id: string; name: string; code: string }
 interface Batch { id: string; name: string; code: string; branch_id: string }
 interface Enrollment { student_id: string; batch_id: string; is_active: boolean }
 
-const INITIAL_ADMIN_EMAIL = 'dheenadhayalan071@gmail.com';
+const INITIAL_ADMIN_EMAIL = 'kanavugalacademypvtltd@gmail.com';
 const ASSIGNABLE_ROLES = [Role.STUDENT, Role.TEACHER, Role.PARENT] as const;
 const APP_CLASS = 'min-h-screen bg-[#0A0B0E] text-[#F3F4F6]';
 const PANEL_CLASS = 'w-full rounded-xl border border-[#232734] bg-[#13161F] p-6';
