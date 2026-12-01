@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookOpen, CalendarDays, ClipboardCheck, Download, FileText, GraduationCap, LayoutDashboard, LogOut, Megaphone, Settings2, ShieldCheck, Trash2, Users } from 'lucide-react';
+import { ArrowRight, BookOpen, CalendarDays, CheckCircle2, ClipboardCheck, Download, FileText, GraduationCap, LayoutDashboard, LogOut, Megaphone, MoreHorizontal, Settings2, ShieldCheck, Trash2, Users, X } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { Role } from './types/prisma';
 
@@ -47,16 +47,21 @@ export function ProductionWorkspace({ profile, path, onNavigate, onAdmin, onSign
     return base;
   }, [profile.role]);
   const cleanPath = path.replace(/\/+$/, '') || '/';
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const primaryItems = items.filter((item) => ['/', '/learning', '/exams'].includes(item.path));
+  const moreItems = items.filter((item) => !primaryItems.some((primary) => primary.path === item.path));
+  const isMoreActive = cleanPath === '/admin' || moreItems.some((item) => item.path === cleanPath);
+  const navigateTo = (nextPath: string) => { setMobileMenuOpen(false); onNavigate(nextPath); };
   return <main className="min-h-screen bg-[#0A0B0E] text-[#F3F4F6]">
     <div className="mx-auto flex min-h-screen max-w-[1440px] flex-col lg:flex-row">
       <aside className="border-b border-[#232734] bg-[#10131A] p-4 lg:w-64 lg:border-b-0 lg:border-r">
         <div className="flex items-center gap-3"><div className="rounded-lg bg-[#24202A] p-2 text-[#DCC09A]"><GraduationCap className="h-5 w-5"/></div><div><p className="font-bold">Kanavugal</p><p className="text-xs text-[#9CA3AF]">Academy LMS</p></div></div>
         <div className="mt-5 rounded-lg border border-[#282D38] p-3"><p className="truncate text-sm font-semibold">{profile.full_name || profile.username || profile.email}</p><p className="mt-1 text-xs uppercase tracking-wider text-[#DCC09A]">{profile.role.toLowerCase()}</p></div>
-        <nav aria-label="Main navigation" className="mt-5 flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">{items.map((item) => { const Icon = item.icon; const active = cleanPath === item.path; return <button key={item.path} onClick={() => onNavigate(item.path)} aria-current={active ? 'page' : undefined} className={`flex shrink-0 items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm ${active ? 'bg-[#29252B] text-[#F1D4AE]' : 'text-[#A7ADBB] hover:bg-[#1C2029] hover:text-white'}`}><Icon className="h-4 w-4"/>{item.label}</button>; })}</nav>
-        <div className="mt-5 flex gap-2 lg:flex-col">{profile.role === Role.ADMIN && <button className={secondary} onClick={onAdmin}><ShieldCheck className="mr-2 inline h-4 w-4"/>Manage accounts</button>}<button className={`${secondary} text-left`} onClick={onSignOut}><LogOut className="mr-2 inline h-4 w-4"/>Sign out</button></div>
+        <nav aria-label="Main navigation" className="mt-5 hidden gap-2 lg:flex lg:flex-col">{items.map((item) => { const Icon = item.icon; const active = cleanPath === item.path; return <button key={item.path} onClick={() => navigateTo(item.path)} aria-current={active ? 'page' : undefined} className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm ${active ? 'bg-[#29252B] text-[#F1D4AE]' : 'text-[#A7ADBB] hover:bg-[#1C2029] hover:text-white'}`}><Icon className="h-4 w-4"/>{item.label}</button>; })}</nav>
+        <div className="mt-4 flex flex-wrap gap-2 lg:mt-5 lg:flex-col">{profile.role === Role.ADMIN && <button className={secondary} onClick={onAdmin}><ShieldCheck className="mr-2 inline h-4 w-4"/>Manage accounts</button>}<button className={`${secondary} text-left`} onClick={onSignOut}><LogOut className="mr-2 inline h-4 w-4"/>Sign out</button></div>
       </aside>
-      <section className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
-        {cleanPath === '/' && <Overview profile={profile} onNavigate={onNavigate}/>}
+      <section className="min-w-0 flex-1 p-4 pb-28 sm:p-6 sm:pb-28 lg:p-8">
+        {cleanPath === '/' && <Overview profile={profile} onNavigate={onNavigate} onAdmin={onAdmin}/>}
         {cleanPath === '/learning' && <LearningPage profile={profile}/>}
         {cleanPath === '/content' && (profile.role === Role.ADMIN || profile.role === Role.TEACHER) && <CourseStudio profile={profile}/>}
         {cleanPath === '/exams' && <ExamsPage profile={profile}/>}
@@ -64,40 +69,118 @@ export function ProductionWorkspace({ profile, path, onNavigate, onAdmin, onSign
         {cleanPath === '/attendance' && <AttendancePage profile={profile}/>}
         {cleanPath === '/announcements' && <AnnouncementsPage profile={profile}/>}
         {cleanPath === '/setup' && profile.role === Role.ADMIN && <AcademySetup profile={profile}/>}
-        {!items.some((item) => item.path === cleanPath) && cleanPath !== '/' && <Empty text="This section is not available for your account."/>}
+        {!items.some((item) => item.path === cleanPath) && cleanPath !== '/' && cleanPath !== '/admin' && <Empty text="This section is not available for your account."/>}
       </section>
+    </div>
+    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#2A2E39] bg-[#10131A]/95 pb-[max(env(safe-area-inset-bottom),0.5rem)] shadow-[0_-12px_40px_rgba(0,0,0,0.35)] backdrop-blur lg:hidden">
+      {mobileMenuOpen && <div className="mx-3 mb-2 max-h-[55vh] overflow-y-auto rounded-2xl border border-[#343A49] bg-[#171A23] p-3 shadow-2xl"><div className="mb-2 flex items-center justify-between px-2"><p className="text-xs font-semibold uppercase tracking-widest text-[#DCC09A]">All workspace sections</p><button aria-label="Close navigation menu" className="rounded-md p-2 text-[#A7ADBB]" onClick={() => setMobileMenuOpen(false)}><X className="h-4 w-4"/></button></div><div className="grid grid-cols-2 gap-2">{moreItems.map((item) => { const Icon = item.icon; const active = cleanPath === item.path; return <button key={item.path} onClick={() => navigateTo(item.path)} aria-current={active ? 'page' : undefined} className={`flex min-h-12 items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm ${active ? 'border-[#DCC09A] bg-[#29252B] text-[#F1D4AE]' : 'border-[#2A2E39] text-[#CDD1D9]'}`}><Icon className="h-4 w-4 shrink-0"/>{item.label}</button>; })}{profile.role === Role.ADMIN && <button onClick={() => { setMobileMenuOpen(false); onAdmin(); }} className={`flex min-h-12 items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm ${cleanPath === '/admin' ? 'border-[#DCC09A] bg-[#29252B] text-[#F1D4AE]' : 'border-[#2A2E39] text-[#CDD1D9]'}`}><ShieldCheck className="h-4 w-4 shrink-0"/>Manage accounts</button>}</div></div>}
+      <nav aria-label="Quick navigation" className="mx-auto flex max-w-lg items-stretch justify-around px-2 pt-2">{primaryItems.map((item) => { const Icon = item.icon; const active = cleanPath === item.path; return <button key={item.path} onClick={() => navigateTo(item.path)} aria-current={active ? 'page' : undefined} className={`flex min-w-0 flex-1 flex-col items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] ${active ? 'text-[#F1D4AE]' : 'text-[#9299A8]'}`}><Icon className={`h-5 w-5 ${active ? 'text-[#DCC09A]' : ''}`}/><span>{item.label}</span></button>; })}<button onClick={() => setMobileMenuOpen((open) => !open)} aria-expanded={mobileMenuOpen} aria-label={mobileMenuOpen ? 'Close all navigation' : 'Open all navigation'} className={`flex min-w-0 flex-1 flex-col items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] ${isMoreActive || mobileMenuOpen ? 'text-[#F1D4AE]' : 'text-[#9299A8]'}`}>{mobileMenuOpen ? <X className="h-5 w-5"/> : <MoreHorizontal className="h-5 w-5"/>}<span>{mobileMenuOpen ? 'Close' : 'More'}</span></button></nav>
     </div>
   </main>;
 }
 
-function Overview({ profile, onNavigate }: { profile: UserProfile; onNavigate: (path: string) => void }) {
-  const [counts, setCounts] = useState({ courses: 0, exams: 0, classes: 0, notices: 0 });
+function Overview({ profile, onNavigate, onAdmin }: { profile: UserProfile; onNavigate: (path: string) => void; onAdmin: () => void }) {
+  const [data, setData] = useState<{
+    courses: number; exams: number; classes: number; notices: number; publishedCourses: number; draftCourses: number;
+    modules: number; completedModules: number; studentExams: number; completedExams: number;
+    branches: number; batches: number; createdPeople: number; approvedTeachers: number; placedLearners: number; linkedChildren: number;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
-  useEffect(() => {
+  const [loadError, setLoadError] = useState('');
+  const refresh = useCallback(async () => {
     if (!supabase) return;
-    let active = true;
-    const run = async () => {
-      const [courses, exams, classes, notices] = await Promise.all([
-        db.from('courses').select('id', { count: 'exact', head: true }),
-        db.from('exams').select('id', { count: 'exact', head: true }),
-        db.from('live_classes').select('id', { count: 'exact', head: true }),
-        db.from('announcements').select('id', { count: 'exact', head: true }),
+    setLoading(true); setLoadError('');
+    const [courseResult, examResult, classResult, noticeResult] = await Promise.all([
+      db.from('courses').select('id,is_published'),
+      db.from('exams').select('id,is_published'),
+      db.from('live_classes').select('id'),
+      db.from('announcements').select('id'),
+    ]);
+    const coreError = courseResult.error ?? examResult.error ?? classResult.error ?? noticeResult.error;
+    const courses = courseResult.data ?? [];
+    const courseIds = courses.map((course) => course.id);
+    const [moduleResult, progressResult, submissionResult] = await Promise.all([
+      courseIds.length ? db.from('modules').select('id,course_id,is_published').in('course_id', courseIds) : Promise.resolve({ data: [], error: null }),
+      profile.role === Role.STUDENT ? db.from('module_progress').select('module_id').eq('student_id', profile.id).eq('is_completed', true) : Promise.resolve({ data: [], error: null }),
+      profile.role === Role.STUDENT ? db.from('exam_submissions').select('id,exam_id,status').eq('student_id', profile.id) : Promise.resolve({ data: [], error: null }),
+    ]);
+    const modules = (moduleResult.data ?? []).filter((module) => module.is_published);
+    const completedModuleIds = new Set((progressResult.data ?? []).map((item) => item.module_id));
+    const studentExams = (examResult.data ?? []).filter((exam) => exam.is_published);
+    const completedExams = (submissionResult.data ?? []).filter((submission) => ['SUBMITTED', 'EVALUATED'].includes(submission.status)).length;
+    let branches = 0; let batches = 0; let createdPeople = 0; let approvedTeachers = 0; let placedLearners = 0; let linkedChildren = 0;
+    if (profile.role === Role.ADMIN) {
+      const [branchResult, batchResult, profileResult, enrollmentResult] = await Promise.all([
+        db.from('branches').select('id'), db.from('batches').select('id'),
+        db.from('profiles').select('id,role,status').neq('role', Role.ADMIN),
+        db.from('batch_enrollments').select('student_id').eq('is_active', true),
       ]);
-      if (active) { setCounts({ courses: courses.count ?? 0, exams: exams.count ?? 0, classes: classes.count ?? 0, notices: notices.count ?? 0 }); setLoading(false); }
-    };
-    void run(); return () => { active = false; };
-  }, [profile.id]);
+      branches = branchResult.data?.length ?? 0; batches = batchResult.data?.length ?? 0;
+      createdPeople = profileResult.data?.length ?? 0;
+      approvedTeachers = (profileResult.data ?? []).filter((person) => person.role === Role.TEACHER && person.status === 'APPROVED').length;
+      const placedIds = new Set((enrollmentResult.data ?? []).map((row) => row.student_id));
+      placedLearners = (profileResult.data ?? []).filter((person) => person.role === Role.STUDENT && person.status === 'APPROVED' && placedIds.has(person.id)).length;
+    } else if (profile.role === Role.PARENT) {
+      const { data: links } = await db.from('parent_student_links').select('student_id').eq('parent_id', profile.id).eq('is_active', true);
+      linkedChildren = links?.length ?? 0;
+    }
+    if (coreError || moduleResult.error || progressResult.error || submissionResult.error) setLoadError('Some dashboard metrics could not be refreshed. Use Refresh to try again; available records are still protected by your role.');
+    setData({
+      courses: courses.length, exams: (examResult.data ?? []).length, classes: (classResult.data ?? []).length, notices: (noticeResult.data ?? []).length,
+      publishedCourses: courses.filter((course) => course.is_published).length, draftCourses: courses.filter((course) => !course.is_published).length,
+      modules: modules.length, completedModules: modules.filter((module) => completedModuleIds.has(module.id)).length,
+      studentExams: studentExams.length, completedExams, branches, batches, createdPeople, approvedTeachers, placedLearners, linkedChildren,
+    });
+    setLoading(false);
+  }, [profile.id, profile.role]);
+  useEffect(() => { void refresh(); }, [refresh]);
   const greeting = profile.full_name?.split(' ')[0] || 'there';
   const quick = [
-    { label: 'Courses', count: counts.courses, path: '/learning', icon: BookOpen },
-    { label: 'Exams', count: counts.exams, path: '/exams', icon: ClipboardCheck },
-    { label: 'Classes', count: counts.classes, path: '/schedule', icon: CalendarDays },
-    { label: 'Notices', count: counts.notices, path: '/announcements', icon: Megaphone },
+    { label: profile.role === Role.STUDENT ? 'My courses' : 'Courses', count: data?.courses ?? 0, path: profile.role === Role.ADMIN || profile.role === Role.TEACHER ? '/content' : '/learning', icon: BookOpen },
+    { label: profile.role === Role.STUDENT ? 'Assigned exams' : 'Exams', count: data?.exams ?? 0, path: '/exams', icon: ClipboardCheck },
+    { label: 'Classes', count: data?.classes ?? 0, path: '/schedule', icon: CalendarDays },
+    { label: 'Notices', count: data?.notices ?? 0, path: '/announcements', icon: Megaphone },
   ];
-  return <><PageHeading title={`Hello, ${greeting}`} text="Your academy workspace at a glance. Use the left menu to continue."/>
-    {profile.status !== 'APPROVED' && <Banner>Access is waiting for administrator approval. Your workspace is read-only until your account is approved.</Banner>}
-    <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{quick.map((card) => { const Icon = card.icon; return <button key={card.label} onClick={() => onNavigate(card.path)} className={`${panel} text-left transition hover:border-[#DCC09A]`}><div className="flex items-center justify-between"><Icon className="h-5 w-5 text-[#DCC09A]"/><span className="text-2xl font-bold">{loading ? '—' : card.count}</span></div><p className="mt-4 text-sm text-[#A7ADBB]">Visible {card.label.toLowerCase()}</p></button>; })}</div>
-    <div className="mt-6 grid gap-4 lg:grid-cols-2"><section className={panel}><h3 className="font-semibold">Your access</h3><p className="mt-2 text-sm text-[#A7ADBB]">{profile.role} · {profile.status}{profile.branch_id ? ' · branch assigned' : ''}</p><p className="mt-3 text-xs leading-5 text-[#7F8797]">Only records allowed by your academy role and database policies appear here.</p></section><section className={panel}><h3 className="font-semibold">Next steps</h3><p className="mt-2 text-sm leading-6 text-[#A7ADBB]">{profile.role === Role.ADMIN ? 'Create branches and batches, add staff and learners with usernames, then publish courses and exams.' : profile.role === Role.TEACHER ? 'Open Course studio to prepare lessons or Exams to manage assigned assessments.' : profile.role === Role.PARENT ? 'Check notices, class times and attendance linked by the academy.' : 'Open Learning to view courses enrolled for you, or Exams for assigned assessments.'}</p></section></div>
+  const tasks = profile.role === Role.ADMIN ? [
+    { title: 'Add a branch and first batch', detail: 'Enter only academy-confirmed branch and class details.', done: Boolean(data?.branches && data.batches), action: 'Open setup', path: '/setup' },
+    { title: 'Create staff and learner accounts', detail: 'Use generated usernames and assign each account to the right branch or batch.', done: Boolean(data?.createdPeople), action: 'Manage accounts', path: '/admin' },
+    { title: 'Place an approved learner in a batch', detail: 'A learner can access assigned work after approval and enrolment.', done: Boolean(data?.placedLearners), action: 'Review learners', path: '/admin' },
+    { title: 'Publish the first course', detail: 'Prepare lessons, assign the batch, then release reviewed content.', done: Boolean(data?.publishedCourses), action: 'Open course studio', path: '/content' },
+  ] : profile.role === Role.TEACHER ? [
+    { title: 'Prepare a course and lesson', detail: 'Save a draft first, then review lesson content and attachments.', done: Boolean(data?.courses), action: 'Open course studio', path: '/content' },
+    { title: 'Publish reviewed learning material', detail: 'Release course and lessons only when the content is ready for learners.', done: Boolean(data?.publishedCourses), action: 'Review courses', path: '/content' },
+    { title: 'Schedule a class', detail: 'Choose an assigned batch and publish the class time for its members.', done: Boolean(data?.classes), action: 'Open schedule', path: '/schedule' },
+    { title: 'Prepare or review an assessment', detail: 'Publish an exam when its questions and schedule are ready.', done: Boolean(data?.exams), action: 'Open exams', path: '/exams' },
+  ] : profile.role === Role.PARENT ? [
+    { title: 'Check linked learner access', detail: data?.linkedChildren ? `${data.linkedChildren} learner link${data.linkedChildren === 1 ? '' : 's'} active.` : 'Ask the academy to verify and link your learner account.', done: Boolean(data?.linkedChildren), action: 'View learning', path: '/learning' },
+    { title: 'Review the class schedule', detail: 'See classes visible to linked learners.', done: Boolean(data?.classes), action: 'Open schedule', path: '/schedule' },
+    { title: 'Check academy notices', detail: 'Stay up to date with notices shared for your linked accounts.', done: Boolean(data?.notices), action: 'Open notices', path: '/announcements' },
+  ] : [
+    { title: 'Continue your lessons', detail: data?.modules ? `${data.completedModules} of ${data.modules} published lessons complete.` : 'Your assigned lessons appear here after the academy places you in a course.', done: Boolean(data?.modules && data.completedModules >= data.modules), action: 'Open learning', path: '/learning' },
+    { title: 'Complete an assigned exam', detail: data?.studentExams ? `${data.completedExams} of ${data.studentExams} assigned exams submitted.` : 'New exams will appear here when assigned to your batch.', done: Boolean(data?.studentExams && data.completedExams >= data.studentExams), action: 'Review exams', path: '/exams' },
+    { title: 'Check your next class', detail: 'Review class times and join details shared by the academy.', done: Boolean(data?.classes), action: 'Open schedule', path: '/schedule' },
+    { title: 'Read academy notices', detail: 'Check for updates shared with your class or branch.', done: Boolean(data?.notices), action: 'Open notices', path: '/announcements' },
+  ];
+  const doneCount = tasks.filter((task) => task.done).length;
+  const progressPercent = tasks.length ? Math.round((doneCount / tasks.length) * 100) : 0;
+  const metricProgress = profile.role === Role.STUDENT && data?.modules ? Math.round((data.completedModules / data.modules) * 100) : 0;
+  return <>
+    <div className="mb-5 flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-mono uppercase tracking-widest text-[#DCC09A]">Your dashboard</p><h1 className="mt-2 text-3xl font-bold">Hello, {greeting}</h1><p className="mt-2 text-sm text-[#A7ADBB]">A live view of your academy work. Select a task to go straight to the right section.</p></div><button className={`${secondary} inline-flex items-center gap-2`} onClick={() => void refresh()} disabled={loading}><span className={loading ? 'animate-spin' : ''}>↻</span>{loading ? 'Refreshing…' : 'Refresh'}</button></div>
+    {profile.status !== 'APPROVED' && <div className="mb-5"><Banner>Access is waiting for administrator approval. Your workspace is read-only until your account is approved.</Banner></div>}
+    {loadError && <div className="mb-5"><Banner>{loadError}</Banner></div>}
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{quick.map((card) => { const Icon = card.icon; return <button key={card.label} onClick={() => onNavigate(card.path)} className={`${panel} text-left transition hover:-translate-y-0.5 hover:border-[#DCC09A] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#DCC09A]`}><div className="flex items-center justify-between"><Icon className="h-5 w-5 text-[#DCC09A]"/><span className="text-2xl font-bold">{loading ? '—' : card.count}</span></div><p className="mt-3 text-sm text-[#A7ADBB]">{card.label}</p><span className="mt-2 inline-flex items-center gap-1 text-xs text-[#DCC09A]">Open section <ArrowRight className="h-3 w-3"/></span></button>; })}</div>
+    <div className="mt-5 grid gap-4 xl:grid-cols-[1.25fr_0.75fr]">
+      <section className={panel} aria-labelledby="action-plan-title"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-mono uppercase tracking-widest text-[#DCC09A]">Action plan</p><h2 id="action-plan-title" className="mt-1 text-xl font-semibold">Your next steps</h2><p className="mt-1 text-sm text-[#9CA3AF]">These tasks update from your real academy records—not sample data.</p></div><span className="rounded-full border border-[#343A49] px-3 py-1 text-xs text-[#C8CDD6]">{loading ? 'Checking…' : `${doneCount} / ${tasks.length} done`}</span></div>
+        <div className="mt-4 h-2 overflow-hidden rounded-full bg-[#272C37]" role="progressbar" aria-label="Dashboard action plan completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={loading ? 0 : progressPercent}><div className="h-full rounded-full bg-gradient-to-r from-[#CBA878] to-[#F0D5AC] transition-all duration-500" style={{ width: `${loading ? 0 : progressPercent}%` }}/></div>
+        <ol className="mt-4 space-y-2">{tasks.map((task, index) => <li key={task.title} className={`flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between ${task.done ? 'border-emerald-900/70 bg-emerald-950/15' : 'border-[#2A2E39] bg-[#0D1016]'}`}><div className="flex items-start gap-3"><span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${task.done ? 'bg-emerald-900 text-emerald-200' : 'border border-[#484E5E] text-[#A7ADBB]'}`}>{task.done ? <CheckCircle2 className="h-4 w-4"/> : index + 1}</span><div><h3 className="text-sm font-medium">{task.title}</h3><p className="mt-1 text-xs leading-5 text-[#9CA3AF]">{task.detail}</p></div></div><button onClick={() => task.path === '/admin' ? onAdmin() : onNavigate(task.path)} className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-md border border-[#3A3E4B] px-3 py-2 text-xs hover:border-[#DCC09A] sm:self-auto">{task.done ? 'Review' : task.action}<ArrowRight className="h-3 w-3"/></button></li>)}</ol>
+      </section>
+      <div className="space-y-4">
+        <section className={panel}><h2 className="text-lg font-semibold">{profile.role === Role.STUDENT ? 'Learning progress' : profile.role === Role.ADMIN ? 'Academy activity' : profile.role === Role.TEACHER ? 'Teaching activity' : 'Learner overview'}</h2>
+          {profile.role === Role.STUDENT ? <><div className="mt-4 flex items-end justify-between gap-3"><div><p className="text-3xl font-bold">{loading ? '—' : `${metricProgress}%`}</p><p className="mt-1 text-xs text-[#9CA3AF]">published lessons complete</p></div><p className="text-right text-sm text-[#C8CDD6]">{loading ? '—' : `${data?.completedModules ?? 0} / ${data?.modules ?? 0}`}<span className="block text-xs text-[#858D9D]">lessons</span></p></div><div className="mt-3 h-2 overflow-hidden rounded-full bg-[#272C37]" role="progressbar" aria-label="Published lesson completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={loading ? 0 : metricProgress}><div className="h-full rounded-full bg-[#DCC09A] transition-all duration-500" style={{ width: `${loading ? 0 : metricProgress}%` }}/></div><div className="mt-4 rounded-lg bg-[#0D1016] p-3"><p className="text-xs uppercase tracking-wider text-[#8F97A6]">Assessments</p><p className="mt-1 font-semibold">{loading ? '—' : `${data?.completedExams ?? 0} of ${data?.studentExams ?? 0} submitted`}</p></div><button className={`${button} mt-4 w-full`} onClick={() => onNavigate('/learning')}>Continue learning <ArrowRight className="ml-2 inline h-4 w-4"/></button></> : profile.role === Role.ADMIN ? <div className="mt-3 grid grid-cols-2 gap-2"><div className="rounded-lg bg-[#0D1016] p-3"><p className="text-xs text-[#8F97A6]">Branches / batches</p><p className="mt-1 text-xl font-bold">{loading ? '—' : `${data?.branches ?? 0} / ${data?.batches ?? 0}`}</p></div><div className="rounded-lg bg-[#0D1016] p-3"><p className="text-xs text-[#8F97A6]">Approved teachers</p><p className="mt-1 text-xl font-bold">{loading ? '—' : data?.approvedTeachers ?? 0}</p></div><div className="rounded-lg bg-[#0D1016] p-3"><p className="text-xs text-[#8F97A6]">Learners placed</p><p className="mt-1 text-xl font-bold">{loading ? '—' : data?.placedLearners ?? 0}</p></div><div className="rounded-lg bg-[#0D1016] p-3"><p className="text-xs text-[#8F97A6]">Courses published</p><p className="mt-1 text-xl font-bold">{loading ? '—' : `${data?.publishedCourses ?? 0} / ${data?.courses ?? 0}`}</p></div><button className={`${button} col-span-2`} onClick={onAdmin}>Manage accounts <ArrowRight className="ml-2 inline h-4 w-4"/></button></div> : <div className="mt-4 grid grid-cols-2 gap-2"><div className="rounded-lg bg-[#0D1016] p-3"><p className="text-xs text-[#8F97A6]">Courses</p><p className="mt-1 text-xl font-bold">{loading ? '—' : data?.courses ?? 0}</p></div><div className="rounded-lg bg-[#0D1016] p-3"><p className="text-xs text-[#8F97A6]">Upcoming / visible classes</p><p className="mt-1 text-xl font-bold">{loading ? '—' : data?.classes ?? 0}</p></div><button className={`${button} col-span-2`} onClick={() => onNavigate(profile.role === Role.PARENT ? '/learning' : '/exams')}>{profile.role === Role.PARENT ? 'View linked learning' : 'Open exams'} <ArrowRight className="ml-2 inline h-4 w-4"/></button></div>}
+        </section>
+        <section className={panel}><h2 className="font-semibold">Your access</h2><p className="mt-2 text-sm text-[#A7ADBB]">{profile.role} · {profile.status}{profile.branch_id ? ' · branch assigned' : ''}</p><p className="mt-2 text-xs leading-5 text-[#7F8797]">Dashboard totals include only records allowed by your role and academy access policies.</p></section>
+      </div>
+    </div>
   </>;
 }
 
@@ -189,10 +272,13 @@ function LearningPage({ profile }: { profile: UserProfile }) {
     if (saveError) setError('Progress could not be saved. Confirm that you are enrolled in this course.');
     else setProgress((current) => new Set([...current, module.id]));
   };
+  const publishedModules = modules.filter((module) => module.is_published);
+  const completedInCourse = publishedModules.filter((module) => progress.has(module.id)).length;
+  const courseProgress = publishedModules.length ? Math.round(completedInCourse / publishedModules.length * 100) : 0;
   return <><PageHeading title={isStudent ? 'My learning' : 'Course library'} text="Choose an enrolled or assigned course, then work through its published lessons."/>
     {error && <Banner>{error}</Banner>}{loading ? <Empty text="Loading course access…"/> : courses.length === 0 ? <Empty text={profile.role === Role.PARENT ? 'No courses are linked to a child account yet.' : 'No courses are assigned to this account yet. An administrator can enrol the student or staff member.'}/> : <div className="grid gap-5 xl:grid-cols-[280px_1fr]">
       <aside className={`${panel} h-fit`}><h3 className="font-semibold">Courses</h3><div className="mt-3 space-y-2">{courses.map((course) => <button key={course.id} onClick={() => void refreshModules(course)} className={`w-full rounded-md p-3 text-left ${selected?.id === course.id ? 'bg-[#29252B] text-[#F1D4AE]' : 'bg-[#0D1016] hover:bg-[#1C2029]'}`}><span className="block font-medium">{course.title}</span><span className="mt-1 block text-xs text-[#8E95A4]">{course.subject} · {course.class_level}</span></button>)}</div></aside>
-      <section className={panel}><h3 className="text-xl font-semibold">{selected?.title ?? 'Lessons'}</h3><p className="mt-1 text-sm text-[#9CA3AF]">{selected?.description}</p>{modules.length === 0 ? <Empty text="No published modules are available for this course."/> : <div className="mt-4 space-y-3">{modules.map((module) => <article key={module.id} className="rounded-lg border border-[#2B303B] p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs uppercase tracking-widest text-[#DCC09A]">Lesson {module.position} · {module.content_type.replaceAll('_', ' ').toLowerCase()}</p><h4 className="mt-1 font-semibold">{module.title}</h4><p className="mt-1 text-sm text-[#9CA3AF]">{module.description}</p></div>{isStudent && <button className={progress.has(module.id) ? secondary : button} disabled={busy || progress.has(module.id)} onClick={() => void complete(module)}>{progress.has(module.id) ? 'Completed' : 'Mark complete'}</button>}</div>{module.content && <div className="mt-3 whitespace-pre-wrap rounded-md bg-[#0B0E13] p-3 text-sm leading-6 text-[#CDD1D9]">{module.content}</div>}{(materialsByModule[module.id] ?? []).length > 0 && <div className="mt-4 rounded-md border border-[#2A2E39] p-3"><p className="text-xs font-semibold uppercase tracking-wider text-[#DCC09A]">Course files</p><ul className="mt-2 space-y-2">{materialsByModule[module.id].map((material) => <li key={material.id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{material.file_name} <span className="text-xs text-[#8E95A4]">· {material.mime_type} · {formatFileSize(Number(material.file_size))}</span></span><button className="inline-flex items-center gap-1 text-[#EBCB9D] underline" disabled={busy} onClick={() => void openPrivateMaterial(material)}><Download className="h-3.5 w-3.5"/>Download securely</button></li>)}</ul></div>}{module.media_url && <a className="mt-3 inline-block text-sm text-[#EBCB9D] underline" href={module.media_url} target="_blank" rel="noreferrer">Open course resource</a>}</article>)}</div>}</section>
+      <section className={panel}><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-xl font-semibold">{selected?.title ?? 'Lessons'}</h3><p className="mt-1 text-sm text-[#9CA3AF]">{selected?.description}</p></div>{isStudent && modules.length > 0 && <div className="min-w-36 rounded-lg border border-[#303544] bg-[#0D1016] px-3 py-2 text-right"><p className="text-lg font-bold text-[#F1D4AE]">{courseProgress}%</p><p className="text-[11px] text-[#9CA3AF]">course progress</p></div>}</div>{isStudent && modules.length > 0 && <div className="mt-4"><div className="mb-1 flex justify-between text-xs text-[#9CA3AF]"><span>{completedInCourse} of {publishedModules.length} lessons complete</span><span>{courseProgress}%</span></div><div className="h-2 overflow-hidden rounded-full bg-[#272C37]" role="progressbar" aria-label={`${selected?.title ?? 'Course'} completion`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={courseProgress}><div className="h-full rounded-full bg-gradient-to-r from-[#CBA878] to-[#F0D5AC] transition-all duration-500" style={{ width: `${courseProgress}%` }}/></div></div>}{modules.length === 0 ? <Empty text="No published modules are available for this course."/> : <div className="mt-4 space-y-3">{modules.map((module) => <article key={module.id} className="rounded-lg border border-[#2B303B] p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs uppercase tracking-widest text-[#DCC09A]">Lesson {module.position} · {module.content_type.replaceAll('_', ' ').toLowerCase()}</p><h4 className="mt-1 font-semibold">{module.title}</h4><p className="mt-1 text-sm text-[#9CA3AF]">{module.description}</p></div>{isStudent && <button className={progress.has(module.id) ? secondary : button} disabled={busy || progress.has(module.id)} onClick={() => void complete(module)}>{progress.has(module.id) ? '✓ Completed' : 'Mark complete'}</button>}</div>{module.content && <div className="mt-3 whitespace-pre-wrap rounded-md bg-[#0B0E13] p-3 text-sm leading-6 text-[#CDD1D9]">{module.content}</div>}{(materialsByModule[module.id] ?? []).length > 0 && <div className="mt-4 rounded-md border border-[#2A2E39] p-3"><p className="text-xs font-semibold uppercase tracking-wider text-[#DCC09A]">Course files</p><ul className="mt-2 space-y-2">{materialsByModule[module.id].map((material) => <li key={material.id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{material.file_name} <span className="text-xs text-[#8E95A4]">· {material.mime_type} · {formatFileSize(Number(material.file_size))}</span></span><button className="inline-flex items-center gap-1 text-[#EBCB9D] underline" disabled={busy} onClick={() => void openPrivateMaterial(material)}><Download className="h-3.5 w-3.5"/>Download securely</button></li>)}</ul></div>}{module.media_url && <a className="mt-3 inline-block text-sm text-[#EBCB9D] underline" href={module.media_url} target="_blank" rel="noreferrer">Open course resource</a>}</article>)}</div>}</section>
     </div>}
   </>;
 }
@@ -202,6 +288,7 @@ function CourseStudio({ profile }: { profile: UserProfile }) {
   const [modules, setModules] = useState<ModuleRow[]>([]);
   const [materialsByModule, setMaterialsByModule] = useState<Record<string, CourseMaterial[]>>({});
   const [batches, setBatches] = useState<Batch[]>([]);
+  const [courseBatchIds, setCourseBatchIds] = useState<Record<string, string[]>>({});
   const [staff, setStaff] = useState<UserProfile[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -220,8 +307,14 @@ function CourseStudio({ profile }: { profile: UserProfile }) {
       db.from('batches').select('id,name,code,branch_id,lead_teacher_id').order('name'),
       isAdmin ? db.from('profiles').select('id,email,username,phone,full_name,role,status').in('role', [Role.TEACHER, Role.ADMIN]).eq('status', 'APPROVED') : Promise.resolve({ data: [] as UserProfile[], error: null }),
     ]);
-    setCourses((courseResult.data ?? []) as Course[]); setBatches((batchResult.data ?? []) as Batch[]); setStaff((staffResult.data ?? []) as UserProfile[]);
-    setSelectedId((current) => current || courseResult.data?.[0]?.id || ''); setLoading(false);
+    const loadedCourses = (courseResult.data ?? []) as Course[];
+    setCourses(loadedCourses); setBatches((batchResult.data ?? []) as Batch[]); setStaff((staffResult.data ?? []) as UserProfile[]);
+    if (isAdmin && loadedCourses.length) {
+      const { data: assignments, error: assignmentError } = await db.from('batch_courses').select('course_id,batch_id').in('course_id', loadedCourses.map((course) => course.id));
+      if (assignmentError) setError('Course-to-batch assignments could not be checked.');
+      else setCourseBatchIds((assignments ?? []).reduce<Record<string, string[]>>((all, row) => { (all[row.course_id] ??= []).push(row.batch_id); return all; }, {}));
+    } else setCourseBatchIds({});
+    setSelectedId((current) => current || loadedCourses[0]?.id || ''); setLoading(false);
     if (courseResult.error || batchResult.error || staffResult.error) setError('Some course studio data could not be loaded. Check academy access assignments.');
   }, [isAdmin, profile.id]);
   useEffect(() => { void refresh(); }, [refresh]);
@@ -301,20 +394,32 @@ function CourseStudio({ profile }: { profile: UserProfile }) {
   };
   const togglePublish = async (course: Course) => {
     if (!supabase) return;
+    if (!course.is_published) {
+      if (!modules.some((module) => module.is_published)) { setError('Publish at least one reviewed lesson before releasing this course.'); return; }
+      if (isAdmin && !(courseBatchIds[course.id]?.length)) { setError('Assign this course to at least one batch before releasing it to learners.'); return; }
+    }
     setBusy(true); setError('');
     const { error: updateError } = await db.from('courses').update({ is_published: !course.is_published }).eq('id', course.id);
     setBusy(false);
-    if (updateError) setError('Course publication could not be changed.'); else { setSuccess(course.is_published ? 'Course unpublished.' : 'Course published to enrolled learners.'); await refresh(); }
+    if (updateError) setError('Course publication could not be changed.'); else { setSuccess(course.is_published ? 'Course unpublished.' : 'Course published to assigned learners.'); await refresh(); }
   };
   const assignBatch = async () => {
     if (!supabase || !selectedId || !batchId) return;
     setBusy(true); setError('');
     const { error: assignError } = await db.from('batch_courses').upsert({ batch_id: batchId, course_id: selectedId }, { onConflict: 'batch_id,course_id' });
     setBusy(false);
-    if (assignError) setError('Batch assignment failed.'); else setSuccess('Course assigned to batch.');
+    if (assignError) setError('Batch assignment failed.'); else {
+      setCourseBatchIds((current) => ({ ...current, [selectedId]: [...new Set([...(current[selectedId] ?? []), batchId])] }));
+      setSuccess('Course assigned to batch.');
+    }
   };
-  return <><PageHeading title="Course studio" text="Create drafts, organize lessons, attach private course files, assign batches and publish approved materials."/>
+  const selectedCourse = courses.find((course) => course.id === selectedId);
+  const selectedHasBatch = Boolean(courseBatchIds[selectedId]?.length);
+  const selectedHasPublishedLesson = modules.some((module) => module.is_published);
+  const selectedReleaseReady = Boolean(selectedCourse?.is_published || (selectedHasPublishedLesson && (!isAdmin || selectedHasBatch)));
+  return <><PageHeading title="Course studio" text="Prepare lessons, check release readiness, assign the right batch, and publish approved learning materials."/>
     {error && <div className="mb-4"><Banner>{error}</Banner></div>}{success && <div className="mb-4"><Banner success>{success}</Banner></div>}
+    <section className={`${panel} mb-5`} aria-label="Course release metrics"><div className="grid grid-cols-2 gap-3 lg:grid-cols-4"><div className="rounded-lg bg-[#0D1016] p-3"><p className="text-xs text-[#9299A8]">Course drafts</p><p className="mt-1 text-2xl font-bold">{courses.filter((course) => !course.is_published).length}</p></div><div className="rounded-lg bg-[#0D1016] p-3"><p className="text-xs text-[#9299A8]">Courses live</p><p className="mt-1 text-2xl font-bold">{courses.filter((course) => course.is_published).length}</p></div><div className="rounded-lg bg-[#0D1016] p-3"><p className="text-xs text-[#9299A8]">Lessons published</p><p className="mt-1 text-2xl font-bold">{modules.filter((module) => module.is_published).length}<span className="text-sm font-normal text-[#9299A8]"> / {modules.length} selected</span></p></div><div className="rounded-lg bg-[#0D1016] p-3"><p className="text-xs text-[#9299A8]">Selected course readiness</p><p className={`mt-1 text-sm font-semibold ${selectedReleaseReady ? 'text-emerald-300' : 'text-[#EBCB9D]'}`}>{selectedCourse?.is_published ? 'Live to learners' : selectedReleaseReady ? 'Ready to release' : 'Needs review'}</p></div></div><div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#2A2E39] p-3"><p className="text-sm text-[#A7ADBB]">{selectedCourse?.is_published ? 'Learners in assigned batches can access published lessons.' : !selectedHasPublishedLesson ? 'Publish at least one reviewed lesson to unlock course release.' : isAdmin && !selectedHasBatch ? 'Assign the course to a batch before releasing it.' : 'Release is ready. Confirm the course and lesson content before publishing.'}</p>{selectedCourse && <button className={button} disabled={busy || selectedCourse.is_published || !selectedReleaseReady} onClick={() => void togglePublish(selectedCourse)}>{selectedCourse.is_published ? 'Course is live' : 'Release to learners'} <ArrowRight className="ml-1 inline h-4 w-4"/></button>}</div></section>
     <div className="grid gap-5 xl:grid-cols-2"><section className={panel}><h3 className="text-lg font-semibold">Create a course</h3><form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={(event) => void createCourse(event)}>
       <label className="space-y-1 text-sm">Course title<input className={input} required maxLength={140} value={courseForm.title} onChange={(event) => setCourseForm({ ...courseForm, title: event.target.value })}/></label>
       <label className="space-y-1 text-sm">Subject<input className={input} required maxLength={80} value={courseForm.subject} onChange={(event) => setCourseForm({ ...courseForm, subject: event.target.value })}/></label>
@@ -326,7 +431,7 @@ function CourseStudio({ profile }: { profile: UserProfile }) {
     </form></section>
     <section className={panel}><h3 className="text-lg font-semibold">Courses & lessons</h3>{loading ? <p className="mt-3 text-sm text-[#9CA3AF]">Loading…</p> : courses.length === 0 ? <p className="mt-3 text-sm text-[#9CA3AF]">No course drafts yet.</p> : <>
       <label className="mt-3 block space-y-1 text-sm">Select course<select className={input} value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>{courses.map((course) => <option key={course.id} value={course.id}>{course.title} · {course.is_published ? 'Published' : 'Draft'}</option>)}</select></label>
-      {courses.find((course) => course.id === selectedId) && <div className="mt-3 flex flex-wrap gap-2"><button className={secondary} disabled={busy} onClick={() => void togglePublish(courses.find((course) => course.id === selectedId)!)}>{courses.find((course) => course.id === selectedId)?.is_published ? 'Unpublish' : 'Publish course'}</button>{isAdmin && <><select className={`${input} max-w-xs`} value={batchId} onChange={(event) => setBatchId(event.target.value)}><option value="">Choose a batch…</option>{batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name} ({batch.code})</option>)}</select><button className={secondary} disabled={!batchId || busy} onClick={() => void assignBatch()}>Assign batch</button></>}</div>}
+      {selectedCourse && <div className="mt-3 flex flex-wrap gap-2"><button className={secondary} disabled={busy || (!selectedCourse.is_published && !selectedReleaseReady)} onClick={() => void togglePublish(selectedCourse)}>{selectedCourse.is_published ? 'Unpublish' : selectedReleaseReady ? 'Publish course' : 'Complete release checklist'}</button>{isAdmin && <><select className={`${input} max-w-xs`} value={batchId} onChange={(event) => setBatchId(event.target.value)}><option value="">Choose a batch…</option>{batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name} ({batch.code})</option>)}</select><button className={secondary} disabled={!batchId || busy} onClick={() => void assignBatch()}>Assign batch</button></>}</div>}
       <form className="mt-5 space-y-3 border-t border-[#2A2E39] pt-4" onSubmit={(event) => void createModule(event)}><h4 className="font-medium">Add lesson draft</h4><input className={input} required placeholder="Lesson title" value={moduleForm.title} onChange={(event) => setModuleForm({ ...moduleForm, title: event.target.value })}/><textarea className={input} rows={3} placeholder="Lesson notes or instructions (optional)" value={moduleForm.content} onChange={(event) => setModuleForm({ ...moduleForm, content: event.target.value })}/><label className="block space-y-1 text-sm">Lesson format<select className={input} value={moduleForm.content_type} onChange={(event) => setModuleForm({ ...moduleForm, content_type: event.target.value })}><option value="PDF_MATERIAL">Reading / course material</option><option value="VOD_LECTURE">Video lesson</option><option value="LIVE_CLASS">Live class reference</option></select></label><input className={input} type="url" placeholder="Trusted external video/resource URL (optional)" value={moduleForm.media_url} onChange={(event) => setModuleForm({ ...moduleForm, media_url: event.target.value })}/><div className="flex flex-wrap items-center gap-3"><label className="text-sm text-[#A7ADBB]">Duration (minutes)<input className={`${input} ml-2 w-24`} type="number" min={0} max={600} value={moduleForm.duration_minutes} onChange={(event) => setModuleForm({ ...moduleForm, duration_minutes: Number(event.target.value) })}/></label><button className={button} disabled={busy || !selectedId}>Add lesson</button></div></form>
       <div className="mt-5 border-t border-[#2A2E39] pt-4"><h4 className="font-medium">Lesson and file library</h4><p className="mt-1 text-xs leading-5 text-[#9299A8]">Files are private. Supported: PDF, MP4/WebM, JPEG and PNG; maximum 50 MB each. Learners get temporary access only when both the lesson and course are published.</p>{modules.length === 0 ? <p className="mt-3 text-sm text-[#9299A8]">Add a lesson draft to attach course files.</p> : <div className="mt-3 space-y-3">{modules.map((module) => <article key={module.id} className="rounded-lg border border-[#2A2E39] p-3"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs uppercase tracking-wider text-[#DCC09A]">Lesson {module.position} · {module.content_type.replaceAll('_', ' ').toLowerCase()} · {module.is_published ? 'Published' : 'Draft'}</p><h5 className="mt-1 font-medium">{module.title}</h5>{module.description && <p className="mt-1 text-sm text-[#9CA3AF]">{module.description}</p>}</div><button type="button" className={secondary} disabled={busy} onClick={() => void toggleModulePublish(module)}>{module.is_published ? 'Move to draft' : 'Publish lesson'}</button></div><label className="mt-3 block text-sm text-[#B7BDCA]">Attach a course file<input className="mt-2 block w-full text-xs text-[#9CA3AF] file:mr-3 file:rounded file:border-0 file:bg-[#252A36] file:px-3 file:py-2 file:text-[#F3F4F6]" type="file" accept="application/pdf,video/mp4,video/webm,image/jpeg,image/png" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadMaterial(module, file); event.target.value = ''; }}/></label>{(materialsByModule[module.id] ?? []).length > 0 && <ul className="mt-3 space-y-2 border-t border-[#252A36] pt-3">{materialsByModule[module.id].map((material) => <li key={material.id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="min-w-0 break-all">{material.file_name} <span className="text-xs text-[#8E95A4]">· {formatFileSize(Number(material.file_size))}</span></span><div className="flex gap-3"><button type="button" className="inline-flex items-center gap-1 text-xs text-[#EBCB9D] underline" disabled={busy} onClick={() => void openStudioMaterial(material)}><Download className="h-3.5 w-3.5"/>Download</button><button type="button" aria-label={`Remove ${material.file_name}`} className="inline-flex items-center gap-1 text-xs text-red-300 underline" disabled={busy} onClick={() => void deleteMaterial(material)}><Trash2 className="h-3.5 w-3.5"/>Remove</button></div></li>)}</ul>}</article>)}</div>}</div>
     </>}</section></div><p className="mt-4 text-xs text-[#808797]">Only approved content should be published. Unpublished lessons/files stay hidden from learners, and access is enforced by database and storage policies.</p>
